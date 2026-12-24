@@ -9,11 +9,11 @@ fluid simulation runs in two engines: plain JavaScript, and [Blood](https://gith
 
 ## Results
 
-- Speed: in Chrome, Blood is 3.2–3.3× faster than JavaScript, and in Firefox, Blood is 1.8× faster than JavaScript.
-- Rounding: much of that gap is the price of f32 in JavaScript. Without the rounding calls, in Chrome, Blood is 1.5–1.6× faster than JavaScript, and in Firefox, Blood is 1.3–1.4× faster than JavaScript.
-- Size: JavaScript is smaller, at 1,624 bytes gzipped against 5,233 for Blood (3.2×).
-- Startup to the end of the first step: 11.4 ms for Blood and 29.0 ms for JavaScript in Chrome, 22.8 ms for Blood and 24.9 ms for JavaScript in Firefox. JavaScript loads faster (4.4 ms against 8.3 ms in Chrome, 8.0 ms against 13.5 ms in Firefox), but its first step runs before the browser has optimised it.
-- Memory: JavaScript uses less, 0.23 against 1.25 MiB at 1,000 particles and 1.82 against 2.88 MiB at 8,000.
+- Speed: in Chrome, Blood is 3.5–3.7× faster than JavaScript, and in Firefox, Blood is 2.1–2.2× faster than JavaScript.
+- Rounding: much of that gap is the price of f32 in JavaScript. Without the rounding calls, in Chrome, Blood is 1.9–2.1× faster than JavaScript, and in Firefox, Blood is 1.5× faster than JavaScript.
+- Size: JavaScript is smaller, at 1,603 bytes gzipped against 2,964 for Blood (1.8×).
+- Startup to the end of the first step: 12.3 ms for Blood and 28.5 ms for JavaScript in Chrome, 22.7 ms for Blood and 25.8 ms for JavaScript in Firefox. JavaScript loads faster (5.0 ms against 9.7 ms in Chrome, 7.4 ms against 14.9 ms in Firefox), but its first step runs before the browser has optimised it.
+- Memory: JavaScript uses less, 0.43 against 1.50 MiB at 1,000 particles and 6.82 against 7.94 MiB at 16,000.
 
 ### Speed in Chrome
 
@@ -21,23 +21,26 @@ Physics time per step in milliseconds. Lower is better.
 
 | Particles | JS median | JS p95 | JS p99 | Blood median | Blood p95 | Blood p99 | By median |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 2.16 | 2.83 | 3.16 | 0.66 | 0.76 | 0.86 | Blood 3.25× faster |
-| 2,000 | 4.64 | 5.47 | 6.39 | 1.45 | 2.11 | 2.20 | Blood 3.19× faster |
-| 4,000 | 9.80 | 11.7 | 13.5 | 3.11 | 3.72 | 4.78 | Blood 3.17× faster |
-| 8,000 | 20.9 | 24.9 | 28.3 | 6.60 | 8.49 | 9.59 | Blood 3.18× faster |
+| 1,000 | 1.43 | 2.08 | 2.20 | 0.39 | 0.50 | 0.58 | Blood 3.64× faster |
+| 2,000 | 3.17 | 4.19 | 4.82 | 0.85 | 1.18 | 1.30 | Blood 3.71× faster |
+| 4,000 | 6.70 | 8.97 | 10.1 | 1.79 | 2.11 | 2.53 | Blood 3.72× faster |
+| 8,000 | 14.0 | 17.1 | 20.1 | 3.80 | 4.93 | 5.47 | Blood 3.68× faster |
+| 16,000 | 29.1 | 35.3 | 41.7 | 8.23 | 10.6 | 11.5 | Blood 3.48× faster |
 
 Not part of the main comparison. Physics time per step in milliseconds.
 
 | Particles | Engine | Median | p95 | p99 | Against scalar Blood |
 |---|---:|---:|---:|---:|---:|
-| 1,000 | Blood SIMD | 0.63 | 0.76 | 0.90 | Blood SIMD 1.06× faster |
-| 1,000 | JavaScript, no rounding | 1.05 | 1.55 | 1.71 | Blood 1.61× faster |
-| 2,000 | Blood SIMD | 1.38 | 1.86 | 1.99 | Blood SIMD 1.05× faster |
-| 2,000 | JavaScript, no rounding | 2.29 | 3.27 | 3.68 | Blood 1.58× faster |
-| 4,000 | Blood SIMD | 2.91 | 3.45 | 4.24 | Blood SIMD 1.07× faster |
-| 4,000 | JavaScript, no rounding | 4.84 | 5.98 | 7.00 | Blood 1.55× faster |
-| 8,000 | Blood SIMD | 6.18 | 7.58 | 8.55 | Blood SIMD 1.07× faster |
-| 8,000 | JavaScript, no rounding | 10.3 | 12.6 | 15.3 | Blood 1.56× faster |
+| 1,000 | Blood SIMD | 0.30 | 0.41 | 0.47 | Blood SIMD 1.30× faster |
+| 1,000 | JavaScript, no rounding | 0.79 | 0.92 | 1.13 | Blood 2.03× faster |
+| 2,000 | Blood SIMD | 0.67 | 0.99 | 1.05 | Blood SIMD 1.29× faster |
+| 2,000 | JavaScript, no rounding | 1.73 | 2.17 | 2.70 | Blood 2.01× faster |
+| 4,000 | Blood SIMD | 1.39 | 1.84 | 2.03 | Blood SIMD 1.29× faster |
+| 4,000 | JavaScript, no rounding | 3.67 | 4.38 | 5.31 | Blood 2.06× faster |
+| 8,000 | Blood SIMD | 2.86 | 3.36 | 3.79 | Blood SIMD 1.33× faster |
+| 8,000 | JavaScript, no rounding | 7.64 | 9.58 | 11.7 | Blood 2.01× faster |
+| 16,000 | Blood SIMD | 5.90 | 7.34 | 8.61 | Blood SIMD 1.42× faster |
+| 16,000 | JavaScript, no rounding | 16.2 | 19.4 | 22.9 | Blood 1.94× faster |
 
 ### Speed in Firefox
 
@@ -45,23 +48,26 @@ Physics time per step in milliseconds. Lower is better.
 
 | Particles | JS median | JS p95 | JS p99 | Blood median | Blood p95 | Blood p99 | By median |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 1.32 | 1.66 | 2.00 | 0.72 | 0.98 | 1.06 | Blood 1.83× faster |
-| 2,000 | 2.82 | 3.44 | 3.96 | 1.54 | 2.14 | 2.34 | Blood 1.84× faster |
-| 4,000 | 6.06 | 7.32 | 8.38 | 3.32 | 4.36 | 5.02 | Blood 1.84× faster |
-| 8,000 | 12.8 | 14.8 | 17.3 | 7.04 | 8.60 | 10.2 | Blood 1.83× faster |
+| 1,000 | 1.04 | 1.32 | 1.44 | 0.48 | 0.62 | 0.72 | Blood 2.17× faster |
+| 2,000 | 2.32 | 2.60 | 2.96 | 1.06 | 1.48 | 1.58 | Blood 2.19× faster |
+| 4,000 | 4.96 | 6.16 | 7.10 | 2.24 | 2.68 | 3.48 | Blood 2.20× faster |
+| 8,000 | 10.3 | 12.4 | 14.0 | 4.80 | 6.58 | 7.16 | Blood 2.14× faster |
+| 16,000 | 21.6 | 25.8 | 28.8 | 10.1 | 13.3 | 15.0 | Blood 2.12× faster |
 
 Not part of the main comparison. Physics time per step in milliseconds.
 
 | Particles | Engine | Median | p95 | p99 | Against scalar Blood |
 |---|---:|---:|---:|---:|---:|
-| 1,000 | Blood SIMD | 0.66 | 0.90 | 1.00 | Tie (0.92×) |
-| 1,000 | JavaScript, no rounding | 0.96 | 1.16 | 1.38 | Blood 1.33× faster |
-| 2,000 | Blood SIMD | 1.46 | 1.78 | 2.10 | Blood SIMD 1.05× faster |
-| 2,000 | JavaScript, no rounding | 2.06 | 2.62 | 3.02 | Blood 1.34× faster |
-| 4,000 | Blood SIMD | 3.06 | 3.60 | 4.38 | Blood SIMD 1.08× faster |
-| 4,000 | JavaScript, no rounding | 4.36 | 5.04 | 6.10 | Blood 1.32× faster |
-| 8,000 | Blood SIMD | 6.54 | 7.76 | 9.34 | Blood SIMD 1.07× faster |
-| 8,000 | JavaScript, no rounding | 9.40 | 11.8 | 13.6 | Blood 1.36× faster |
+| 1,000 | Blood SIMD | 0.36 | 0.42 | 0.52 | Blood SIMD 1.33× faster |
+| 1,000 | JavaScript, no rounding | 0.72 | 1.10 | 1.34 | Blood 1.54× faster |
+| 2,000 | Blood SIMD | 0.76 | 1.00 | 1.12 | Blood SIMD 1.39× faster |
+| 2,000 | JavaScript, no rounding | 1.62 | 1.90 | 2.28 | Blood 1.51× faster |
+| 4,000 | Blood SIMD | 1.62 | 2.24 | 2.42 | Blood SIMD 1.41× faster |
+| 4,000 | JavaScript, no rounding | 3.46 | 4.22 | 5.24 | Blood 1.53× faster |
+| 8,000 | Blood SIMD | 3.30 | 4.40 | 5.02 | Blood SIMD 1.46× faster |
+| 8,000 | JavaScript, no rounding | 7.20 | 9.54 | 10.9 | Blood 1.50× faster |
+| 16,000 | Blood SIMD | 6.88 | 9.08 | 10.0 | Blood SIMD 1.48× faster |
+| 16,000 | JavaScript, no rounding | 14.9 | 17.9 | 21.4 | Blood 1.47× faster |
 
 ### Particles at 60 FPS
 
@@ -69,10 +75,10 @@ Most particles whose p95 physics step fits in 16.67 ms, found by running a ladde
 
 | Engine | Chrome | Firefox |
 |---|---:|---:|
-| JavaScript | 5,550 | 8,650 |
-| Blood | 15,700 | 14,350 |
-| Blood SIMD | 16,900 | 14,150 |
-| JavaScript, no rounding | 10,200 | 11,300 |
+| JavaScript | 7,550 | 10,350 |
+| Blood | 23,300 | 20,800 |
+| Blood SIMD | 33,600 | 29,350 |
+| JavaScript, no rounding | 13,800 | 14,400 |
 
 This covers physics only. Drawing and the rest of the page need part of the same 16.67 ms, so a real page fits fewer. Each count was run once, so treat gaps under about 10% as noise.
 
@@ -82,24 +88,37 @@ Bytes needed to add each engine to a page, minified. Each file is compressed on 
 
 | Engine | Raw | gzip -9 | Brotli 11 |
 |---|---:|---:|---:|
-| JavaScript simulation | 3,168 | 1,624 | 1,453 |
-| Blood: scalar .wasm + loader glue | 14,413 | 5,233 | 4,488 |
-| Blood SIMD: SIMD .wasm + loader glue | 16,342 | 6,023 | 5,156 |
-| Part: liquid-scalar.wasm | 13,748 | 4,785 | 4,092 |
-| Part: liquid-simd.wasm | 15,677 | 5,575 | 4,760 |
-| Part: engine-blood.js (loader glue) | 665 | 448 | 396 |
-| Part: js-engine.js, before minifying | 8,524 | 2,669 | 2,339 |
+| JavaScript simulation | 3,036 | 1,603 | 1,437 |
+| Blood: scalar .wasm + loader glue | 6,680 | 2,964 | 2,548 |
+| Blood SIMD: SIMD .wasm + loader glue | 8,282 | 3,750 | 3,295 |
+| Part: liquid-scalar.wasm | 6,128 | 2,588 | 2,221 |
+| Part: liquid-simd.wasm | 7,730 | 3,374 | 2,968 |
+| Part: engine-blood.js (loader glue) | 552 | 376 | 327 |
+| Part: js-engine.js, before minifying | 8,500 | 2,794 | 2,424 |
 
-Neither engine includes the shared code below. The `.wasm` files are what `blood build` writes, with no `wasm-opt` pass. Blood carries a small allocator and runtime; the JavaScript engine uses the ones in the browser.
+Neither engine includes the shared code below. After `blood build`, `scripts/shrink.mjs` runs Binaryen over each module: it drops exports the page never calls (the allocator and runtime go with them) and the code that records where a check failed. The checks themselves stay. That takes the scalar module from 11,307 to 6,128 bytes. Much of the rest checks the 11 buffers on entry and every index after that.
 
 Shared by every engine, so not counted above.
 
 | File | Raw | gzip -9 | Brotli 11 |
 |---|---:|---:|---:|
-| app.js (renderer, scene, benchmark, page) | 26,391 | 11,414 | 10,185 |
+| app.js (renderer, scene, benchmark, page) | 26,956 | 11,634 | 10,367 |
 | style.css | 5,454 | 1,952 | 1,676 |
 | index.html | 3,262 | 1,398 | 1,064 |
 | bricolage-grotesque-latin-wght-normal.woff2 (font) | 41,248 | 41,281 | 41,252 |
+
+### Before and after tuning
+
+First version → now. Speed is the median step at 8,000 particles in milliseconds; size is Brotli bytes, loader included.
+
+| Engine | Chrome | Firefox | Size |
+|---|---:|---:|---:|
+| JavaScript | 20.9 → 14.0 (1.49×) | 12.8 → 10.3 (1.24×) | 1,453 → 1,437 (1.01×) |
+| Blood | 6.60 → 3.80 (1.73×) | 7.04 → 4.80 (1.47×) | 4,488 → 2,548 (1.76×) |
+| Blood SIMD | 6.18 → 2.86 (2.16×) | 6.54 → 3.30 (1.98×) | 5,156 → 3,295 (1.56×) |
+| JavaScript, no rounding | 10.3 → 7.64 (1.34×) | 9.40 → 7.20 (1.31×) | 1,339 → 1,330 (1.01×) |
+
+Both engines got the same new algorithm: a kernel without square roots or divisions, and pair gradients that are stored and reused instead of worked out twice. So JavaScript gained speed too. Blood SIMD also got a vectorised neighbour search and faster loads. The size gains are Blood’s alone. The cost is memory for the stored gradients: at 8,000 particles JavaScript went from 1.82 to 3.41 MiB and Blood from 2.88 to 4.50 MiB. The first version is tagged `v1-baseline`.
 
 ### Startup
 
@@ -107,10 +126,10 @@ Milliseconds to fetch from localhost, compile and allocate for 4,000 particles, 
 
 | Engine | Chrome: load | first step | total | Firefox: load | first step | total |
 |---|---:|---:|---:|---:|---:|---:|
-| JavaScript | 4.36 | 24.6 | 29.0 | 8.00 | 16.7 | 24.9 |
-| Blood | 8.32 | 3.05 | 11.4 | 13.5 | 9.34 | 22.8 |
-| Blood SIMD | 8.24 | 2.88 | 11.2 | 14.0 | 7.90 | 21.9 |
-| JavaScript, no rounding | 4.43 | 16.5 | 20.8 | 7.38 | 13.4 | 21.1 |
+| JavaScript | 5.01 | 23.3 | 28.5 | 7.44 | 17.9 | 25.8 |
+| Blood | 9.74 | 2.45 | 12.3 | 14.9 | 7.60 | 22.7 |
+| Blood SIMD | 9.09 | 2.73 | 11.9 | 14.2 | 5.16 | 19.4 |
+| JavaScript, no rounding | 5.11 | 14.7 | 20.5 | 8.00 | 15.5 | 23.6 |
 
 ### Memory
 
@@ -118,21 +137,22 @@ Simulation memory. JavaScript: the bytes in its typed arrays. Blood: the whole W
 
 | Particles | JavaScript | Blood | Blood SIMD |
 |---|---:|---:|---:|
-| 1,000 | 0.23 MiB | 1.25 MiB | 1.25 MiB |
-| 2,000 | 0.46 MiB | 1.50 MiB | 1.50 MiB |
-| 4,000 | 0.91 MiB | 1.94 MiB | 1.94 MiB |
-| 8,000 | 1.82 MiB | 2.88 MiB | 2.88 MiB |
+| 1,000 | 0.43 MiB | 1.50 MiB | 1.50 MiB |
+| 2,000 | 0.85 MiB | 1.94 MiB | 1.94 MiB |
+| 4,000 | 1.71 MiB | 2.81 MiB | 2.81 MiB |
+| 8,000 | 3.41 MiB | 4.50 MiB | 4.50 MiB |
+| 16,000 | 6.82 MiB | 7.94 MiB | 7.94 MiB |
 
 ### Do the engines agree?
 
 - JavaScript and scalar Blood are bit-identical. After 300 steps, every run at every count in both browsers ended with the same bits. The tests also compare every step at 500, 2,000 and 8,000 particles.
-- Blood SIMD adds neighbours in a different order, so it drifts by rounding. After 3 steps the largest position difference is 2.7e-4 particle spacings (JavaScript without rounding: 2.7e-4). The motion is chaotic, so single particles then part ways.
-- Averaged over 1,200 steps at 2,000 particles, against JavaScript: Blood differs by 0.00% in total energy and 0.00% in density, Blood SIMD by 0.29% and 0.40%, JavaScript without rounding by 4.69% and 0.23%. For scale, changing only the random seed (8 seeds) spreads one engine’s averages over 4.5% in energy and 0.45% in density.
+- Blood SIMD adds neighbours in a different order, so it drifts by rounding. After 3 steps the largest position difference is 3.1e-5 particle spacings (JavaScript without rounding: 3.8e-5). The motion is chaotic, so single particles then part ways.
+- Averaged over 1,200 steps at 2,000 particles and 6 random seeds, against scalar Blood: Blood SIMD differs by 0.81% in total energy and 0.03% in density, JavaScript without rounding by 1.03% and 0.12%. JavaScript matches scalar Blood exactly. For scale, changing only the seed spreads one engine’s averages over 2.1% in energy and 0.32% in density.
 
 ## Caveats
 
 - JavaScript has no f32 arithmetic. Matching f32 means wrapping every operation in `Math.fround`, which few people would do in a real project. The main table keeps it because both engines then do exactly the same work; the "JavaScript, no rounding" rows show the same code without it, computing in f64 and storing f32.
-- Blood SIMD gains little over scalar Blood (Chrome: SIMD is 1.05–1.07× faster than scalar; Firefox: SIMD is 1.05–1.08× faster than scalar at 2,000, 4,000, 8,000 particles; they tie at 1,000). It loads neighbours one at a time because WebAssembly has no gather instruction, and Blood 0.0.21 compiles `std.simd.f32x4.sqrt` to four scalar square roots here.
+- Against scalar Blood, SIMD handles four neighbours at once but is nowhere near four times faster (Chrome: SIMD is 1.3–1.4× faster than scalar; Firefox: SIMD is 1.3–1.5× faster than scalar). WebAssembly has no gather instruction, so neighbours still load one by one.
 - Bounds checks are on in both engines. Blood’s integer overflow checks are off in the hot loops (`@overflow(wrap)`) to match JavaScript’s `| 0`.
 - Results come from one shared virtual machine with 4 virtual cores. Expect different numbers on a laptop or phone, and some noise in p99.
 - Both browsers ran headless for the benchmark. It draws nothing, so graphics speed is not measured.
@@ -152,10 +172,11 @@ Simulation memory. JavaScript: the bytes in its typed arrays. Blood: the whole W
 | Blood | blood 0.0.21 (#ecd70744, store vintage #84dcf744) |
 | Clang | Ubuntu clang version 21.1.8 (6ubuntu1) |
 | wasm-ld | Ubuntu LLD 21.1.8 |
-| Scalar build | `BLOOD_CPU=-mno-simd128 blood build liquid.scalar.root --emit cdylib --target wasm32-unknown-unknown --opt 3` |
-| SIMD build | `blood build liquid.simd.root --emit cdylib --target wasm32-unknown-unknown --opt 3` |
+| Binaryen | 132.0.0, both modules, `-O3` after trimming |
+| Scalar build | `BLOOD_CPU=-mno-simd128 blood build liquid.scalar.root --emit cdylib --target wasm32-unknown-unknown --opt 2` |
+| SIMD build | `blood build liquid.simd.root --emit cdylib --target wasm32-unknown-unknown --opt 2` |
 | JavaScript build | esbuild 0.28.2, `--minify --format=esm --target=es2022` |
-| Date | Chrome 2026-12-24 02:54 UTC, Firefox 2026-12-24 02:58 UTC |
+| Date | Chrome 2026-12-24 03:56 UTC, Firefox 2026-12-24 04:00 UTC |
 | Runs | 5 repeats of 300 steps per engine and count (1,500 timed steps), after 40 warm-up steps each. Engine and count order shuffled every repeat. |
 | Physics | 4 solver passes, 1/60 s timestep, kernel radius 2.2 spacings, seed 0x1b100d, single thread |
 | Clock | Chrome 5 µs, Firefox 20 µs resolution (cross-origin isolated) |
@@ -176,7 +197,7 @@ pnpm install
 pnpm exec playwright install chromium firefox
 pnpm build    # both .wasm files, minified JavaScript, sizes
 pnpm test     # every check, about a minute
-pnpm bench    # Chrome, then Firefox, a few minutes each
+pnpm bench    # Chrome, then Firefox, about five minutes each
 pnpm report   # rewrites README.md and results/summary.json
 pnpm build    # puts the new results on the page
 pnpm serve    # http://127.0.0.1:4173/
@@ -204,6 +225,7 @@ browser starts from the same particles.
 | `engine/core`, `engine/scalar`, `engine/simd` | The Blood engine: shared steps, scalar solver, SIMD solver |
 | `src/engines/blood-engine.js` | Loader glue for the `.wasm` files |
 | `src/shared` | Headline, scenario, recorded pointer path, renderer, energy and density |
+| `scripts/shrink.mjs` | Trims the `.wasm` files after Blood builds them |
 | `src/bench.js` | The benchmark behind the button |
 | `results` | Raw timings from both browsers, tool versions and the summary the page shows |
 | `test` | Agreement, physics and browser tests |
