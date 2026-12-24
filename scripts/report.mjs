@@ -1,7 +1,7 @@
 // Turns results/*.json and dist/build-info.json into results/summary.json (shown on the page)
 // and README.md. Every number in either comes from those files or is measured here.
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { earlyGaps, longRun, LONG } from '../test/agreement.mjs';
+import { earlyGaps, longRun, seedSpread, LONG } from '../test/agreement.mjs';
 import { verdict } from '../src/shared/stats.js';
 import {
   asMarkdown, capacityTable, extraTable, mainTable, memoryTable, sharedTable, sizeTable, startupTable,
@@ -12,13 +12,14 @@ const build = read('dist/build-info.json');
 const full = ['chrome', 'firefox'].map((id) => read(`results/${id}.json`));
 const results = full.map(({ runs, runOrder, ...rest }) => rest);
 for (const r of results) if (r.preset !== 'full') throw new Error(`${r.name} results are from the ${r.preset} preset`);
-const [gaps, means] = [await earlyGaps(), await longRun()];
+const gaps = await earlyGaps(), means = await longRun(), spread = await seedSpread();
 
 const num = (v) => v.toLocaleString('en');
-const x = (v) => `${v.toFixed(1)}×`;
+// One decimal for clear gaps, two for small ones, so 1.05× never reads as 1.0× or 1.1×.
+const x = (v) => `${v.toFixed(v < 1.2 ? 2 : 1)}×`;
 const range = (values) => {
   const [lo, hi] = [Math.min(...values), Math.max(...values)];
-  return x(lo) === x(hi) ? x(lo) : `${lo.toFixed(1)}–${x(hi)}`;
+  return x(lo) === x(hi) ? x(lo) : `${x(lo).slice(0, -1)}–${x(hi)}`;
 };
 const against = (r, a, b) => r.config.counts.map((count) => {
   const of = (id) => r.perf.find((p) => p.engine === id && p.count === count).repeatMedians;
@@ -43,18 +44,27 @@ if (!identical) throw new Error('JavaScript and Blood ended a run with different
 const cfg = results[0].config;
 const samples = cfg.repeats * cfg.stepsPerRun;
 
+const ms = (v) => `${v.toFixed(1)} ms`;
+const startupLine = `Startup to the end of the first step: ${results.map(({ name, startup: s }) => `${ms(s.blood.total)} for Blood and ${ms(s.js.total)} for JavaScript in ${name}`).join(', ')}. JavaScript loads faster (${results.map(({ name, startup: s }) => `${ms(s.js.load)} against ${ms(s.blood.load)} in ${name}`).join(', ')}), but its first step runs before the browser has optimised it.`;
+if (!results.every(({ startup: s }) => s.js.load < s.blood.load && s.js.firstStep > s.blood.firstStep)) throw new Error('Rewrite startupLine: it no longer matches the data');
+const memory = (id, count) => results[0].perf.find((p) => p.engine === id && p.count === count).bytes / 1048576;
+const [fewest, most] = [cfg.counts[0], cfg.counts.at(-1)];
+if (memory('js', most) >= memory('blood', most)) throw new Error('Rewrite memoryLine: it no longer matches the data');
+const memoryLine = `Memory: JavaScript uses less, ${memory('js', fewest).toFixed(2)} against ${memory('blood', fewest).toFixed(2)} MiB at ${num(fewest)} particles and ${memory('js', most).toFixed(2)} against ${memory('blood', most).toFixed(2)} MiB at ${num(most)}.`;
+
 const notes = {
   headline: [
-    `Speed: ${results.map((r) => `in ${r.name}, ${sentence(r, 'js', 'blood', 'JavaScript', 'Blood')}`).join('. ')}.`,
+    `Speed: ${results.map((r) => `in ${r.name}, ${sentence(r, 'js', 'blood', 'JavaScript', 'Blood')}`).join(', and ')}.`,
+    `Rounding: much of that gap is the price of f32 in JavaScript. Without the rounding calls, ${results.map((r) => `in ${r.name}, ${sentence(r, 'js-f64', 'blood', 'JavaScript', 'Blood')}`).join(', and ')}.`,
     `Size: JavaScript is smaller, at ${num(js.gzip)} bytes gzipped against ${num(blood.gzip)} for Blood (${x(blood.gzip / js.gzip)}).`,
-    `Much of the speed gap is the price of f32 in JavaScript. Without the rounding calls: ${results.map((r) => `in ${r.name}, ${sentence(r, 'js-f64', 'blood', 'JavaScript', 'Blood')}`).join('. ')}.`,
+    startupLine, memoryLine,
   ],
-  capacity: 'This covers physics only. Drawing and the rest of the page need part of the same 16.67 ms, so a real page fits fewer.',
+  capacity: 'This covers physics only. Drawing and the rest of the page need part of the same 16.67 ms, so a real page fits fewer. Each count was run once, so treat gaps under about 10% as noise.',
   size: 'Neither engine includes the shared code below. The `.wasm` files are what `blood build` writes, with no `wasm-opt` pass. Blood carries a small allocator and runtime; the JavaScript engine uses the ones in the browser.',
   agreement: [
     `JavaScript and scalar Blood are bit-identical. After ${cfg.stepsPerRun} steps, every run at every count in both browsers ended with the same bits. The tests also compare every step at 500, 2,000 and 8,000 particles.`,
     `Blood SIMD adds neighbours in a different order, so it drifts by rounding. After 3 steps the largest position difference is ${gaps['blood-simd'].toExponential(1)} particle spacings (JavaScript without rounding: ${gaps['js-f64'].toExponential(1)}). The motion is chaotic, so single particles then part ways.`,
-    `Averaged over ${num(LONG.steps)} steps at ${num(LONG.count)} particles, against JavaScript: Blood differs by ${pct('blood', 'energy')} in total energy and ${pct('blood', 'density')} in density, Blood SIMD by ${pct('blood-simd', 'energy')} and ${pct('blood-simd', 'density')}, JavaScript without rounding by ${pct('js-f64', 'energy')} and ${pct('js-f64', 'density')}.`,
+    `Averaged over ${num(LONG.steps)} steps at ${num(LONG.count)} particles, against JavaScript: Blood differs by ${pct('blood', 'energy')} in total energy and ${pct('blood', 'density')} in density, Blood SIMD by ${pct('blood-simd', 'energy')} and ${pct('blood-simd', 'density')}, JavaScript without rounding by ${pct('js-f64', 'energy')} and ${pct('js-f64', 'density')}. For scale, changing only the random seed (${spread.seeds} seeds) spreads one engine’s averages over ${(spread.energy * 100).toFixed(1)}% in energy and ${(spread.density * 100).toFixed(2)}% in density.`,
   ],
   caveats: [
     'JavaScript has no f32 arithmetic. Matching f32 means wrapping every operation in `Math.fround`, which few people would do in a real project. The main table keeps it because both engines then do exactly the same work; the "JavaScript, no rounding" rows show the same code without it, computing in f64 and storing f32.',

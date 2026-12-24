@@ -11,8 +11,8 @@ const compile = (name) => new WebAssembly.Module(readFileSync(wasmFile(name)));
 export const modules = { blood: compile('liquid-scalar.wasm'), 'blood-simd': compile('liquid-simd.wasm') };
 
 /** A freshly seeded engine at the start of the scenario. */
-export async function start(id, count) {
-  const layout = plan(count);
+export async function start(id, count, seed) {
+  const layout = plan(count, seed);
   const { n, cols, cells, slots, params } = layout;
   const engine = id === 'js' ? await createJs(layout) : id === 'js-f64' ? await createF64(layout)
     : wrap(new WebAssembly.Instance(modules[id]).exports, n, cols, cells, slots, params);
