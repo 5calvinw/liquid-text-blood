@@ -1,0 +1,5 @@
+/// The fluid steps both WebAssembly builds share. No capabilities, no FFI, no `unsafe`.
+Package {
+    name: "liquid"
+    caps: []
+}

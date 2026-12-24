@@ -1,0 +1,206 @@
+/// The SIMD solver: the same algorithm as `liquid.scalar`, four neighbours at a time.
+/// Sums are added in a different order, so results drift from the scalar engines by rounding.
+///
+/// Lists rarely end on a multiple of four. The last group is padded with the particle itself:
+/// at distance zero its position terms vanish, and the masks leave it out of the density.
+namespace liquid.simd
+
+/// Up to four neighbours of `i`, starting at `k`; slots past `end` hold `i`.
+@inline(always)
+@overflow(wrap)
+priv fn group(list: [u32], k: u64, end: u64, i: u64) -> [u64; 4] {
+    if k + 4 <= end {
+        [list[k].to_u64(), list[k + 1].to_u64(), list[k + 2].to_u64(), list[k + 3].to_u64()]
+    } else {
+        let j0: u64 = list[k].to_u64()
+        let j1: u64 = i
+        let j2: u64 = i
+        if k + 1 < end { j1 = list[k + 1].to_u64() }
+        if k + 2 < end { j2 = list[k + 2].to_u64() }
+        [j0, j1, j2, i]
+    }
+}
+
+@inline(always)
+priv fn gather(v: [f32], j: [u64; 4]) -> simd<f32, 4> {
+    std.simd.f32x4.from_array([v[j[0]], v[j[1]], v[j[2]], v[j[3]]])
+}
+
+/// Four points with their coordinates split into lanes.
+@derive(Copy)
+struct Quad {
+    x: simd<f32, 4>
+    y: simd<f32, 4>
+}
+
+@inline(always)
+priv fn points(v: [liquid.Vec2], j: [u64; 4]) -> Quad {
+    let a: liquid.Vec2 = v[j[0]]
+    let b: liquid.Vec2 = v[j[1]]
+    let c: liquid.Vec2 = v[j[2]]
+    let d: liquid.Vec2 = v[j[3]]
+    Quad {
+        x: std.simd.f32x4.from_array([a.x, b.x, c.x, d.x])
+        y: std.simd.f32x4.from_array([a.y, b.y, c.y, d.y])
+    }
+}
+
+@inline(always)
+priv fn sum4(v: simd<f32, 4>) -> f32 {
+    let a: [f32; 4] = std.simd.f32x4.to_array(v)
+    (a[0] + a[1]) + (a[2] + a[3])
+}
+
+@overflow(wrap)
+priv fn solve_lambda(
+    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32],
+    mut lam: [f32], mut dens: [f32],
+) {
+    let h2s: f32 = p.h * p.h
+    let h6: f32 = h2s * h2s * h2s
+    let inv_rho0: f32 = 1.0 / p.rho0
+    let g2: f32 = p.grad * p.grad
+    let floor: f32 = -p.cohesion
+    let zero: simd<f32, 4> = std.simd.f32x4.splat(0.0)
+    let h: simd<f32, 4> = std.simd.f32x4.splat(p.h)
+    let h2: simd<f32, 4> = std.simd.f32x4.splat(h2s)
+    let tiny: simd<f32, 4> = std.simd.f32x4.splat(0.000001)
+    for i in 0..pos.len() {
+        let a: liquid.Vec2 = pos[i]
+        let xi: simd<f32, 4> = std.simd.f32x4.splat(a.x)
+        let yi: simd<f32, 4> = std.simd.f32x4.splat(a.y)
+        let sum: simd<f32, 4> = zero
+        let gx: simd<f32, 4> = zero
+        let gy: simd<f32, 4> = zero
+        let gg: simd<f32, 4> = zero
+        let end: u64 = first[i + 1].to_u64()
+        let k: u64 = first[i].to_u64()
+        while k < end {
+            let j: [u64; 4] = group(list, k, end, i)
+            let b: Quad = points(pos, j)
+            let dx: simd<f32, 4> = xi - b.x
+            let dy: simd<f32, 4> = yi - b.y
+            let r2: simd<f32, 4> = dx * dx + dy * dy
+            let near: simd<bool, 4> = (r2 < h2) & (r2 > zero)
+            let w: simd<f32, 4> = std.simd.f32x4.select(near, h2 - r2, zero)
+            let r: simd<f32, 4> = std.simd.f32x4.sqrt(r2)
+            let t: simd<f32, 4> = std.simd.f32x4.select(near, h - r, zero)
+            let t2: simd<f32, 4> = t * t
+            let s: simd<f32, 4> = t2 / (r + tiny)
+            sum = sum + w * w * w
+            gx = gx + s * dx
+            gy = gy + s * dy
+            gg = gg + t2 * t2
+            k += 4
+        }
+        let sgx: f32 = sum4(gx)
+        let sgy: f32 = sum4(gy)
+        let d: f32 = (h6 + sum4(sum)) * inv_rho0
+        let c: f32 = d - 1.0
+        if c < floor { c = floor }
+        dens[i] = d
+        lam[i] = c / (g2 * (sgx * sgx + sgy * sgy + sum4(gg)) + p.relax)
+    }
+}
+
+@overflow(wrap)
+priv fn solve_moves(
+    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32], lam: [f32],
+    mut move_by: [liquid.Vec2],
+) {
+    let zero: simd<f32, 4> = std.simd.f32x4.splat(0.0)
+    let h: simd<f32, 4> = std.simd.f32x4.splat(p.h)
+    let h2: simd<f32, 4> = std.simd.f32x4.splat(p.h * p.h)
+    let tiny: simd<f32, 4> = std.simd.f32x4.splat(0.000001)
+    for i in 0..pos.len() {
+        let a: liquid.Vec2 = pos[i]
+        let xi: simd<f32, 4> = std.simd.f32x4.splat(a.x)
+        let yi: simd<f32, 4> = std.simd.f32x4.splat(a.y)
+        let li: simd<f32, 4> = std.simd.f32x4.splat(lam[i])
+        let mx: simd<f32, 4> = zero
+        let my: simd<f32, 4> = zero
+        let end: u64 = first[i + 1].to_u64()
+        let k: u64 = first[i].to_u64()
+        while k < end {
+            let j: [u64; 4] = group(list, k, end, i)
+            let b: Quad = points(pos, j)
+            let dx: simd<f32, 4> = xi - b.x
+            let dy: simd<f32, 4> = yi - b.y
+            let r2: simd<f32, 4> = dx * dx + dy * dy
+            let r: simd<f32, 4> = std.simd.f32x4.sqrt(r2)
+            let t: simd<f32, 4> = std.simd.f32x4.select(r2 < h2, h - r, zero)
+            let s: simd<f32, 4> = (li + gather(lam, j)) * (t * t) / (r + tiny)
+            mx = mx + s * dx
+            my = my + s * dy
+            k += 4
+        }
+        move_by[i] = liquid.Vec2 { x: p.grad * sum4(mx), y: p.grad * sum4(my) }
+    }
+}
+
+@overflow(wrap)
+priv fn finish(
+    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32], order: [u32],
+    vel: [liquid.Vec2], dens: [f32], mut state: [liquid.Particle],
+) {
+    let visc: f32 = p.viscosity / p.rho0
+    let zero: simd<f32, 4> = std.simd.f32x4.splat(0.0)
+    let h2: simd<f32, 4> = std.simd.f32x4.splat(p.h * p.h)
+    for i in 0..pos.len() {
+        let a: liquid.Vec2 = pos[i]
+        let xi: simd<f32, 4> = std.simd.f32x4.splat(a.x)
+        let yi: simd<f32, 4> = std.simd.f32x4.splat(a.y)
+        let own: liquid.Vec2 = vel[i]
+        let u: simd<f32, 4> = std.simd.f32x4.splat(own.x)
+        let v: simd<f32, 4> = std.simd.f32x4.splat(own.y)
+        let mx: simd<f32, 4> = zero
+        let my: simd<f32, 4> = zero
+        let end: u64 = first[i + 1].to_u64()
+        let k: u64 = first[i].to_u64()
+        while k < end {
+            let j: [u64; 4] = group(list, k, end, i)
+            let b: Quad = points(pos, j)
+            let dx: simd<f32, 4> = xi - b.x
+            let dy: simd<f32, 4> = yi - b.y
+            let r2: simd<f32, 4> = dx * dx + dy * dy
+            let w: simd<f32, 4> = std.simd.f32x4.select(r2 < h2, h2 - r2, zero)
+            let w3: simd<f32, 4> = w * w * w
+            let q: Quad = points(vel, j)
+            mx = mx + w3 * (q.x - u)
+            my = my + w3 * (q.y - v)
+            k += 4
+        }
+        let to: u64 = order[i].to_u64()
+        state[to].x = a.x
+        state[to].y = a.y
+        state[to].vx = own.x + visc * sum4(mx)
+        state[to].vy = own.y + visc * sum4(my)
+        state[to].density = dens[i]
+    }
+}
+/// Advance one timestep. JavaScript owns the buffers and passes the same ones every time.
+/// `scratch` holds predictions, then corrections, then velocities.
+@export("lt_step")
+pub fn step(
+    cols: u32, params: [f32], mut state: [liquid.Particle],
+    mut pos: [liquid.Vec2], mut old: [liquid.Vec2], mut scratch: [liquid.Vec2],
+    mut lam: [f32], mut dens: [f32],
+    mut cell: [u32], mut order: [u32], mut start: [u32], mut first: [u32], mut list: [u32],
+    iterations: u32,
+) -> u32 {
+    let p: liquid.Params = liquid.Params.read(params)
+    liquid.predict(p, cols, state, mut scratch, mut cell, mut start)
+    liquid.sort_cells(state, scratch, cell, mut start, mut order, mut pos, mut old)
+    let pairs: u32 = liquid.find_neighbors(p.h, cols, pos, start, mut first, mut list)
+    for _ in 0..iterations {
+        solve_lambda(p, pos, first, list, mut lam, mut dens)
+        solve_moves(p, pos, first, list, lam, mut scratch)
+        liquid.apply_moves(p, scratch, mut pos)
+    }
+    liquid.velocities(p.dt, pos, old, mut scratch)
+    finish(p, pos, first, list, order, scratch, dens, mut state)
+    pairs
+}
+
+/// Entry point the build starts from; the page only calls `lt_step`.
+pub fn root() -> u32 { 1 }

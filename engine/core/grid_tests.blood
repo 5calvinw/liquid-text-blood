@@ -1,0 +1,38 @@
+namespace liquid
+
+test "clamp keeps values in range" {
+    assert clamp(-1.0, 0.0, 1.0) == 0.0
+    assert clamp(0.25, 0.0, 1.0) == 0.25
+    assert clamp(9.0, 0.0, 1.0) == 1.0
+}
+
+test "cells count from inside a one-cell border" {
+    assert cell_of(0.5, 0.5, 0.5, 10) == 11
+    assert cell_of(2.5, 0.5, 0.5, 10) == 12
+    assert cell_of(0.5, 4.5, 0.5, 10) == 31
+}
+
+test "three particles find each other, and nobody else" {
+    // Two close together, one far away; h = 2 on a 6 x 6 grid.
+    let pos: [Vec2; 3] = [Vec2 { x: 1.0, y: 1.0 }, Vec2 { x: 2.5, y: 1.0 }, Vec2 { x: 7.0, y: 7.0 }]
+    let start: [u32; 38] = [0; 38]
+    for i in 0..3 {
+        let c: u32 = cell_of(pos[i].x, pos[i].y, 0.5, 6)
+        for k in (c + 1).to_u64()..38 { start[k] += 1 }
+    }
+    let first: [u32; 4] = [0; 4]
+    let list: [u32; 8] = [0; 8]
+    assert find_neighbors(2.0, 6, pos, start, mut first, mut list) == 2
+    assert first[1] == 1 && first[2] == 2 && first[3] == 2
+    assert list[0] == 1 && list[1] == 0
+}
+
+test "corrections cannot push a particle off the stage" {
+    let settings: [f32; 20] = [0.0; 20]
+    settings[1] = 10.0
+    settings[2] = 5.0
+    let pos: [Vec2; 1] = [Vec2 { x: 9.0, y: 1.0 }]
+    let by: [Vec2; 1] = [Vec2 { x: 50.0, y: -50.0 }]
+    apply_moves(Params.read(settings), by, mut pos)
+    assert pos[0].x == 9.5 && pos[0].y == 0.5
+}

@@ -1,0 +1,7 @@
+Package {
+    name: "liquid.scalar"
+    entry: "liquid.scalar.root"
+    deps: [Dep { name: "liquid", source: .Path { path: "../core" }, caps: [] }]
+    caps: []
+    ffi: Ffi { symbols: ["lt_step"] }
+}

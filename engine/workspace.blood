@@ -1,0 +1,4 @@
+Workspace {
+    members: ["core", "scalar", "simd"]
+    toolchain: "0.0.21"
+}

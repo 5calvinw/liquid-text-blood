@@ -1,0 +1,195 @@
+/// Prediction, the particle grid and neighbour lists. Mirrors `src/engines/js-engine.js`
+/// operation for operation: same order, same f32 roundings, same results.
+///
+/// `@overflow(wrap)` matches the `| 0` integer arithmetic of the JavaScript twin. Bounds
+/// checks stay on, as they do for typed arrays.
+namespace liquid
+
+/// One particle, in the caller's order.
+@repr(C)
+@derive(Copy)
+pub struct Particle {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    /// Where this particle belongs in the headline.
+    tx: f32
+    ty: f32
+    /// When it lets go as the headline melts, from 0 (last) to 1 (first).
+    phase: f32
+    /// Density after the last step; 1 is at rest.
+    density: f32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct Vec2 {
+    x: f32
+    y: f32
+}
+
+/// Settings, laid out as `src/shared/params.js` says.
+pub struct Params {
+    dt: f32
+    width: f32
+    height: f32
+    h: f32
+    gravity: f32
+    form: f32
+    spring: f32
+    damp: f32
+    vmax: f32
+    ptr_x: f32
+    ptr_y: f32
+    ptr_vx: f32
+    ptr_vy: f32
+    ptr_r: f32
+    ptr_pull: f32
+    rho0: f32
+    grad: f32
+    cohesion: f32
+    relax: f32
+    viscosity: f32
+}
+
+pub fn Params.read(p: [f32]) -> Params {
+    Params {
+        dt: p[0], width: p[1], height: p[2], h: p[3], gravity: p[4], form: p[5],
+        spring: p[6], damp: p[7], vmax: p[8], ptr_x: p[9], ptr_y: p[10], ptr_vx: p[11],
+        ptr_vy: p[12], ptr_r: p[13], ptr_pull: p[14], rho0: p[15], grad: p[16],
+        cohesion: p[17], relax: p[18], viscosity: p[19],
+    }
+}
+
+@inline
+pub fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
+    let r: f32 = v
+    if r < lo { r = lo }
+    if r > hi { r = hi }
+    r
+}
+
+/// The grid cell of a point. A one-cell border means neighbour lookups need no edge checks.
+@inline
+@overflow(wrap)
+pub fn cell_of(x: f32, y: f32, inv: f32, cols: u32) -> u32 {
+    (x * inv + 1.0).to_u32() + (y * inv + 1.0).to_u32() * cols
+}
+
+/// Forces, pointer and prediction. Leaves predicted positions in `guess`, and counts
+/// particles per cell two places ahead in `start`.
+@overflow(wrap)
+pub fn predict(
+    p: Params, cols: u32,
+    state: [Particle], mut guess: [Vec2], mut cell: [u32], mut start: [u32],
+) {
+    let form2: f32 = p.form * 2.0
+    let vmin: f32 = -p.vmax
+    let r2max: f32 = p.ptr_r * p.ptr_r
+    let inv: f32 = 1.0 / p.h
+    let inv_r2: f32 = 1.0 / r2max
+    let hi_x: f32 = p.width - 0.5
+    let hi_y: f32 = p.height - 0.5
+    for n in mut start { n = 0 }
+    for i in 0..state.len() {
+        let q: Particle = state[i]
+        let u: f32 = q.vx
+        let v: f32 = q.vy
+        let hold: f32 = clamp(form2 - q.phase, 0.0, 1.0)
+        let fx: f32 = hold * (p.spring * (q.tx - q.x) - p.damp * u)
+        let fy: f32 = hold * (p.spring * (q.ty - q.y) - p.damp * v) + p.gravity * (1.0 - hold)
+        u = u + p.dt * fx
+        v = v + p.dt * fy
+        if p.ptr_pull > 0.0 {
+            let dx: f32 = q.x - p.ptr_x
+            let dy: f32 = q.y - p.ptr_y
+            let r2: f32 = dx * dx + dy * dy
+            if r2 < r2max {
+                let w: f32 = p.ptr_pull * (1.0 - r2 * inv_r2)
+                u = u + w * (p.ptr_vx - u)
+                v = v + w * (p.ptr_vy - v)
+            }
+        }
+        u = clamp(u, vmin, p.vmax)
+        v = clamp(v, vmin, p.vmax)
+        let nx: f32 = clamp(q.x + p.dt * u, 0.5, hi_x)
+        let ny: f32 = clamp(q.y + p.dt * v, 0.5, hi_y)
+        guess[i] = Vec2 { x: nx, y: ny }
+        let c: u32 = cell_of(nx, ny, inv, cols)
+        cell[i] = c
+        start[(c + 2).to_u64()] += 1
+    }
+}
+
+/// Counting sort into cells. Afterwards cell `c` holds slots `start[c]..start[c + 1]`.
+@overflow(wrap)
+pub fn sort_cells(
+    state: [Particle], guess: [Vec2], cell: [u32],
+    mut start: [u32], mut order: [u32], mut pos: [Vec2], mut old: [Vec2],
+) {
+    for c in 2..start.len() { start[c] += start[c - 1] }
+    for i in 0..state.len() {
+        let c: u64 = (cell[i] + 1).to_u64()
+        let slot: u64 = start[c].to_u64()
+        start[c] += 1
+        order[slot] = i.to_u32()
+        pos[slot] = guess[i]
+        old[slot] = Vec2 { x: state[i].x, y: state[i].y }
+    }
+}
+
+/// Neighbour lists (all `j != i` within `h`), from three runs of cells per particle.
+/// The neighbours of `i` are `list[first[i]..first[i + 1]]`. Returns the number of pairs.
+@overflow(wrap)
+pub fn find_neighbors(
+    h: f32, cols: u32, pos: [Vec2], start: [u32], mut first: [u32], mut list: [u32],
+) -> u32 {
+    let h2: f32 = h * h
+    let inv: f32 = 1.0 / h
+    let slots: u32 = list.len().to_u32()
+    let count: u32 = 0
+    for i in 0..pos.len() {
+        first[i] = count
+        let a: Vec2 = pos[i]
+        let c: u32 = cell_of(a.x, a.y, inv, cols) - cols
+        for _ in 0..3 {
+            let end: u32 = start[(c + 2).to_u64()]
+            let j: u32 = start[(c - 1).to_u64()]
+            while j < end {
+                let b: Vec2 = pos[j.to_u64()]
+                let dx: f32 = a.x - b.x
+                let dy: f32 = a.y - b.y
+                if dx * dx + dy * dy < h2 && j != i.to_u32() && count < slots {
+                    list[count.to_u64()] = j
+                    count += 1
+                }
+                j += 1
+            }
+            c += cols
+        }
+    }
+    first[pos.len()] = count
+    count
+}
+
+/// Apply one round of corrections and keep particles on the stage.
+pub fn apply_moves(p: Params, move_by: [Vec2], mut pos: [Vec2]) {
+    let hi_x: f32 = p.width - 0.5
+    let hi_y: f32 = p.height - 0.5
+    for i in 0..pos.len() {
+        let a: Vec2 = pos[i]
+        let d: Vec2 = move_by[i]
+        pos[i] = Vec2 { x: clamp(a.x + d.x, 0.5, hi_x), y: clamp(a.y + d.y, 0.5, hi_y) }
+    }
+}
+
+/// Velocities implied by how far each particle really moved.
+pub fn velocities(dt: f32, pos: [Vec2], old: [Vec2], mut vel: [Vec2]) {
+    let inv_dt: f32 = 1.0 / dt
+    for i in 0..pos.len() {
+        let a: Vec2 = pos[i]
+        let b: Vec2 = old[i]
+        vel[i] = Vec2 { x: (a.x - b.x) * inv_dt, y: (a.y - b.y) * inv_dt }
+    }
+}

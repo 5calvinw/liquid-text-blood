@@ -1,0 +1,140 @@
+/// The scalar solver: one neighbour at a time, exactly like the JavaScript engine.
+namespace liquid.scalar
+
+/// Density constraint at each particle, and the multiplier that would correct it.
+@overflow(wrap)
+priv fn solve_lambda(
+    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32],
+    mut lam: [f32], mut dens: [f32],
+) {
+    let h: f32 = p.h
+    let h2: f32 = h * h
+    let h6: f32 = h2 * h2 * h2
+    let inv_rho0: f32 = 1.0 / p.rho0
+    let g2: f32 = p.grad * p.grad
+    let floor: f32 = -p.cohesion
+    for i in 0..pos.len() {
+        let a: liquid.Vec2 = pos[i]
+        let sum: f32 = h6
+        let gx: f32 = 0.0
+        let gy: f32 = 0.0
+        let gg: f32 = 0.0
+        for k in first[i].to_u64()..first[i + 1].to_u64() {
+            let j: u64 = list[k].to_u64()
+            let b: liquid.Vec2 = pos[j]
+            let dx: f32 = a.x - b.x
+            let dy: f32 = a.y - b.y
+            let r2: f32 = dx * dx + dy * dy
+            if r2 < h2 {
+                let w: f32 = h2 - r2
+                let r: f32 = r2.sqrt()
+                let t: f32 = h - r
+                let t2: f32 = t * t
+                let s: f32 = t2 / (r + 0.000001)
+                sum += w * w * w
+                gx += s * dx
+                gy += s * dy
+                gg += t2 * t2
+            }
+        }
+        let d: f32 = sum * inv_rho0
+        let c: f32 = d - 1.0
+        if c < floor { c = floor }
+        dens[i] = d
+        lam[i] = c / (g2 * (gx * gx + gy * gy + gg) + p.relax)
+    }
+}
+
+/// Each particle's share of the corrections (Jacobi: read all, then write).
+@overflow(wrap)
+priv fn solve_moves(
+    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32], lam: [f32],
+    mut move_by: [liquid.Vec2],
+) {
+    let h: f32 = p.h
+    let h2: f32 = h * h
+    for i in 0..pos.len() {
+        let a: liquid.Vec2 = pos[i]
+        let li: f32 = lam[i]
+        let mx: f32 = 0.0
+        let my: f32 = 0.0
+        for k in first[i].to_u64()..first[i + 1].to_u64() {
+            let j: u64 = list[k].to_u64()
+            let b: liquid.Vec2 = pos[j]
+            let dx: f32 = a.x - b.x
+            let dy: f32 = a.y - b.y
+            let r2: f32 = dx * dx + dy * dy
+            if r2 < h2 {
+                let r: f32 = r2.sqrt()
+                let t: f32 = h - r
+                let s: f32 = (li + lam[j]) * (t * t) / (r + 0.000001)
+                mx += s * dx
+                my += s * dy
+            }
+        }
+        move_by[i] = liquid.Vec2 { x: p.grad * mx, y: p.grad * my }
+    }
+}
+
+/// Smooth velocities over neighbours and hand the state back in the caller's order.
+@overflow(wrap)
+priv fn finish(
+    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32], order: [u32],
+    vel: [liquid.Vec2], dens: [f32], mut state: [liquid.Particle],
+) {
+    let h2: f32 = p.h * p.h
+    let visc: f32 = p.viscosity / p.rho0
+    for i in 0..pos.len() {
+        let a: liquid.Vec2 = pos[i]
+        let u: liquid.Vec2 = vel[i]
+        let mx: f32 = 0.0
+        let my: f32 = 0.0
+        for k in first[i].to_u64()..first[i + 1].to_u64() {
+            let j: u64 = list[k].to_u64()
+            let b: liquid.Vec2 = pos[j]
+            let dx: f32 = a.x - b.x
+            let dy: f32 = a.y - b.y
+            let r2: f32 = dx * dx + dy * dy
+            if r2 < h2 {
+                let w: f32 = h2 - r2
+                let w3: f32 = w * w * w
+                let v: liquid.Vec2 = vel[j]
+                mx += w3 * (v.x - u.x)
+                my += w3 * (v.y - u.y)
+            }
+        }
+        let to: u64 = order[i].to_u64()
+        state[to].x = a.x
+        state[to].y = a.y
+        state[to].vx = u.x + visc * mx
+        state[to].vy = u.y + visc * my
+        state[to].density = dens[i]
+    }
+}
+
+/// Advance one timestep. JavaScript owns the buffers and passes the same ones every time.
+/// `scratch` holds predictions, then corrections, then velocities.
+@export("lt_step")
+pub fn step(
+    cols: u32, params: [f32], mut state: [liquid.Particle],
+    mut pos: [liquid.Vec2], mut old: [liquid.Vec2], mut scratch: [liquid.Vec2],
+    mut lam: [f32], mut dens: [f32],
+    mut cell: [u32], mut order: [u32], mut start: [u32], mut first: [u32], mut list: [u32],
+    iterations: u32,
+) -> u32 {
+    let p: liquid.Params = liquid.Params.read(params)
+    liquid.predict(p, cols, state, mut scratch, mut cell, mut start)
+    liquid.sort_cells(state, scratch, cell, mut start, mut order, mut pos, mut old)
+    let pairs: u32 = liquid.find_neighbors(p.h, cols, pos, start, mut first, mut list)
+    for _ in 0..iterations {
+        solve_lambda(p, pos, first, list, mut lam, mut dens)
+        solve_moves(p, pos, first, list, lam, mut scratch)
+        liquid.apply_moves(p, scratch, mut pos)
+    }
+    liquid.velocities(p.dt, pos, old, mut scratch)
+    finish(p, pos, first, list, order, scratch, dens, mut state)
+    pairs
+}
+
+/// Entry point the build starts from; the page only calls `lt_step`.
+pub fn root() -> u32 { 1 }
