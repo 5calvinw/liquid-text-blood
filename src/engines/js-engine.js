@@ -204,6 +204,7 @@ export async function createEngine({ n, cols, cells, slots, params: paramCount }
       finish();
       return pairs;
     },
-    bytes: 4 * (paramCount + 13 * n + n + (cells + 2) + (n + 1) + slots),
+    bytes: [params, state, pos, move, lam, pair, order, start, first, list]
+      .reduce((sum, array) => sum + array.byteLength, 0),
   };
 }

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { P, NEIGHBOR_SLOTS } from '../src/shared/params.js';
-import { TIMELINE } from '../src/shared/scene.js';
+import { createEngine as createJs } from '../src/engines/js-engine.js';
+import { plan, TIMELINE } from '../src/shared/scene.js';
 import { hashBits } from '../src/shared/stats.js';
 import { advance, largestGap, modules, start, wasmFile } from './helpers.mjs';
 
@@ -80,6 +81,20 @@ test('stepping allocates nothing on the JavaScript heap', { skip: !globalThis.gc
   for (let s = 0; s < 300; s++) engine.step(4);
   const grown = process.memoryUsage().heapUsed - before;
   assert.ok(grown < 300 * 200, `heap grew by ${grown} bytes in 300 steps`);
+});
+
+test('the reported JavaScript memory counts every array the engine makes', async () => {
+  const real = { Float32Array, Int32Array };
+  let made = 0;
+  for (const [name, Type] of Object.entries(real)) {
+    globalThis[name] = class extends Type {
+      constructor(...args) { super(...args); made += this.byteLength; }
+    };
+  }
+  try {
+    const engine = await createJs(plan(1000));
+    assert.equal(engine.bytes, made);
+  } finally { Object.assign(globalThis, real); }
 });
 
 test('the WebAssembly modules import nothing', () => {
