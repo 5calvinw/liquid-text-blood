@@ -85,6 +85,7 @@ test('stepping allocates nothing on the JavaScript heap', { skip: !globalThis.gc
 
 test('the reported JavaScript memory counts every array the engine makes', async () => {
   const real = { Float32Array, Int32Array };
+  const layout = plan(1000);
   let made = 0;
   for (const [name, Type] of Object.entries(real)) {
     globalThis[name] = class extends Type {
@@ -92,7 +93,7 @@ test('the reported JavaScript memory counts every array the engine makes', async
     };
   }
   try {
-    const engine = await createJs(plan(1000));
+    const engine = await createJs(layout);
     assert.equal(engine.bytes, made);
   } finally { Object.assign(globalThis, real); }
 });
