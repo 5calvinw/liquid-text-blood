@@ -1,4 +1,4 @@
-// Builds dist/: two Blood WebAssembly modules, the minified engines and the page.
+// Builds dist/: two Blood WebAssembly modules (compiled, then shrunk), the minified engines and the page.
 // Also records sizes, tool versions and flags in dist/build-info.json.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
+import { shrink } from './shrink.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = join(root, 'dist');
@@ -21,15 +22,22 @@ const env = {
 const run = (cmd, args, extra = {}) =>
   execFileSync(cmd, args, { encoding: 'utf8', env: { ...env, ...extra }, cwd: join(root, 'engine') }).trim();
 
-const WASM_FLAGS = ['--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '--opt', '3'];
+const WASM_FLAGS = ['--emit', 'cdylib', '--target', 'wasm32-unknown-unknown', '--opt', '2'];
 export const MODULES = [
-  { file: 'liquid-scalar.wasm', entry: 'liquid.scalar.root', env: { BLOOD_CPU: '-mno-simd128' } },
-  { file: 'liquid-simd.wasm', entry: 'liquid.simd.root', env: {} },
+  { file: 'liquid-scalar.wasm', entry: 'liquid.scalar.root', env: { BLOOD_CPU: '-mno-simd128' }, simd: false },
+  { file: 'liquid-simd.wasm', entry: 'liquid.simd.root', env: {}, simd: true },
 ];
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
-for (const m of MODULES) run('blood', ['build', m.entry, ...WASM_FLAGS, '-o', join(dist, m.file)], m.env);
+const linked = {}; // module sizes as Blood leaves them, before shrink.mjs
+for (const m of MODULES) {
+  const file = join(dist, m.file);
+  run('blood', ['build', m.entry, ...WASM_FLAGS, '-o', file], m.env);
+  const before = readFileSync(file);
+  linked[m.file] = before.length;
+  writeFileSync(file, shrink(before, { simd: m.simd }).bytes);
+}
 
 const minify = { bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'none' };
 const jsSource = readFileSync(src('engines/js-engine.js'), 'utf8');
@@ -88,11 +96,12 @@ const info = {
   blood: run('blood', ['--version']),
   clang: run('clang', ['--version']).split('\n')[0],
   wasmLd: run('wasm-ld', ['--version']),
+  binaryen: JSON.parse(readFileSync(join(root, 'node_modules/binaryen/package.json'), 'utf8')).version,
   esbuild: esbuild.version, node: process.version,
   flags: Object.fromEntries(MODULES.map((m) => [m.file,
     [...Object.entries(m.env).map(([k, v]) => `${k}=${v}`), 'blood build', m.entry, ...WASM_FLAGS].join(' ')])),
   machine: { cpu: cpus()[0].model.trim(), cores: cpus().length, os, kernel: release() },
-  sizes,
+  linked, sizes,
 };
 writeFileSync(out('build-info.json'), JSON.stringify(info, null, 2) + '\n');
 for (const [id, s] of Object.entries(sizes.engines)) {
