@@ -102,9 +102,9 @@ Shared by every engine, so not counted above.
 
 | File | Raw | gzip -9 | Brotli 11 |
 |---|---:|---:|---:|
-| app.js (renderer, scene, benchmark, page) | 26,956 | 11,634 | 10,367 |
+| app.js (renderer, scene, benchmark, page) | 27,168 | 11,749 | 10,468 |
 | style.css | 5,454 | 1,952 | 1,676 |
-| index.html | 3,262 | 1,398 | 1,064 |
+| index.html | 3,263 | 1,397 | 1,064 |
 | bricolage-grotesque-latin-wght-normal.woff2 (font) | 41,248 | 41,281 | 41,252 |
 
 ### Before and after tuning

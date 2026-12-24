@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-24T03:56:16.965Z",
+  "built": "2026-12-24T04:29:10.206Z",
   "blood": "blood 0.0.21 (#ecd70744, store vintage #84dcf744)",
   "clang": "Ubuntu clang version 21.1.8 (6ubuntu1)",
   "wasmLd": "Ubuntu LLD 21.1.8",
@@ -67,9 +67,9 @@
     },
     "shared": {
       "app.js (renderer, scene, benchmark, page)": {
-        "raw": 26956,
-        "gzip": 11634,
-        "brotli": 10367
+        "raw": 27168,
+        "gzip": 11749,
+        "brotli": 10468
       },
       "style.css": {
         "raw": 5454,
@@ -77,8 +77,8 @@
         "brotli": 1676
       },
       "index.html": {
-        "raw": 3262,
-        "gzip": 1398,
+        "raw": 3263,
+        "gzip": 1397,
         "brotli": 1064
       },
       "bricolage-grotesque-latin-wght-normal.woff2 (font)": {
