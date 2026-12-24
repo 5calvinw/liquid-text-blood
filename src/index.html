@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liquid Typography: JS vs Blood</title>
+<meta name="description" content="A headline that melts. One fluid simulation, written twice: in plain JavaScript and in Blood compiled to WebAssembly.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3c5 8 9 12 9 17a9 9 0 0 1-18 0c0-5 4-9 9-17z' fill='%23c30d22'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body data-look="blood">
+<main>
+  <section class="live" aria-labelledby="title">
+    <div class="masthead">
+      <h1 id="title">Liquid Typography: <span>JS vs Blood</span></h1>
+      <p>One fluid simulation, written twice. Drag the letters.</p>
+    </div>
+    <canvas id="stage" role="img" aria-label="The word LIQUID made of fluid. Drag across it to melt and splash it."></canvas>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <div class="controls">
+      <fieldset class="engines">
+        <legend>Engine</legend>
+        <div>
+        <label><input type="radio" name="engine" value="js"><span>JavaScript</span></label>
+        <label><input type="radio" name="engine" value="blood" checked><span>Blood</span></label>
+        <label><input type="radio" name="engine" value="blood-simd"><span>Blood SIMD</span></label>
+        </div>
+      </fieldset>
+      <label class="count">Particles <output id="count-out">4,000</output>
+        <input id="count" type="range" min="0" max="8" value="4" step="1">
+      </label>
+      <button id="melt" type="button">Melt</button>
+      <dl class="stats">
+        <div><dt>Physics</dt><dd id="s-ms">–</dd></div>
+        <div><dt>Frame budget used</dt><dd id="s-budget">–</dd></div>
+        <div><dt>Frames per second</dt><dd id="s-fps">–</dd></div>
+        <div><dt>Neighbours each</dt><dd id="s-pairs">–</dd></div>
+        <div><dt>Density</dt><dd id="s-density">–</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="bench" aria-labelledby="bench-title">
+    <h2 id="bench-title">Run it on your machine</h2>
+    <p>The benchmark replays one recorded drag through both engines with drawing switched off. It warms each engine up, shuffles their order and repeats every run. Keep this tab in front while it works.</p>
+    <div class="bench-actions">
+      <button id="bench" type="button" class="primary">Benchmark</button>
+      <label class="preset">Length
+        <select id="preset"><option value="full">Full, about 4 minutes</option><option value="quick">Quick, under a minute</option></select>
+      </label>
+      <button id="export" type="button" disabled>Export JSON</button>
+    </div>
+    <div id="progress" class="progress" hidden><progress max="1" value="0"></progress><span role="status"></span></div>
+    <div id="own-results"></div>
+  </section>
+
+  <section id="published" aria-labelledby="published-title">
+    <h2 id="published-title">Measured results</h2>
+    <div id="published-body"><p>No published results in this build yet. Run <code>pnpm bench</code>, then <code>pnpm report</code>.</p></div>
+  </section>
+</main>
+</body>
+</html>
