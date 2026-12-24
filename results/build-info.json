@@ -1,13 +1,14 @@
 {
-  "built": "2026-12-24T03:03:13.439Z",
+  "built": "2026-12-24T03:56:16.965Z",
   "blood": "blood 0.0.21 (#ecd70744, store vintage #84dcf744)",
   "clang": "Ubuntu clang version 21.1.8 (6ubuntu1)",
   "wasmLd": "Ubuntu LLD 21.1.8",
+  "binaryen": "132.0.0",
   "esbuild": "0.28.2",
   "node": "v22.22.1",
   "flags": {
-    "liquid-scalar.wasm": "BLOOD_CPU=-mno-simd128 blood build liquid.scalar.root --emit cdylib --target wasm32-unknown-unknown --opt 3",
-    "liquid-simd.wasm": "blood build liquid.simd.root --emit cdylib --target wasm32-unknown-unknown --opt 3"
+    "liquid-scalar.wasm": "BLOOD_CPU=-mno-simd128 blood build liquid.scalar.root --emit cdylib --target wasm32-unknown-unknown --opt 2",
+    "liquid-simd.wasm": "blood build liquid.simd.root --emit cdylib --target wasm32-unknown-unknown --opt 2"
   },
   "machine": {
     "cpu": "AMD EPYC-Milan Processor",
@@ -15,56 +16,60 @@
     "os": "Ubuntu 26.04.1 LTS",
     "kernel": "7.0.0-44-generic"
   },
+  "linked": {
+    "liquid-scalar.wasm": 11307,
+    "liquid-simd.wasm": 13156
+  },
   "sizes": {
     "engines": {
       "js": {
-        "raw": 3168,
-        "gzip": 1624,
-        "brotli": 1453
+        "raw": 3036,
+        "gzip": 1603,
+        "brotli": 1437
       },
       "blood": {
-        "raw": 14413,
-        "gzip": 5233,
-        "brotli": 4488
+        "raw": 6680,
+        "gzip": 2964,
+        "brotli": 2548
       },
       "blood-simd": {
-        "raw": 16342,
-        "gzip": 6023,
-        "brotli": 5156
+        "raw": 8282,
+        "gzip": 3750,
+        "brotli": 3295
       },
       "js-f64": {
-        "raw": 2718,
-        "gzip": 1485,
-        "brotli": 1339
+        "raw": 2634,
+        "gzip": 1462,
+        "brotli": 1330
       }
     },
     "parts": {
       "liquid-scalar.wasm": {
-        "raw": 13748,
-        "gzip": 4785,
-        "brotli": 4092
+        "raw": 6128,
+        "gzip": 2588,
+        "brotli": 2221
       },
       "liquid-simd.wasm": {
-        "raw": 15677,
-        "gzip": 5575,
-        "brotli": 4760
+        "raw": 7730,
+        "gzip": 3374,
+        "brotli": 2968
       },
       "engine-blood.js (loader glue)": {
-        "raw": 665,
-        "gzip": 448,
-        "brotli": 396
+        "raw": 552,
+        "gzip": 376,
+        "brotli": 327
       },
       "js-engine.js, before minifying": {
-        "raw": 8524,
-        "gzip": 2669,
-        "brotli": 2339
+        "raw": 8500,
+        "gzip": 2794,
+        "brotli": 2424
       }
     },
     "shared": {
       "app.js (renderer, scene, benchmark, page)": {
-        "raw": 26391,
-        "gzip": 11414,
-        "brotli": 10185
+        "raw": 26956,
+        "gzip": 11634,
+        "brotli": 10367
       },
       "style.css": {
         "raw": 5454,
