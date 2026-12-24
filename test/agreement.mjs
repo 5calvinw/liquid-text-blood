@@ -3,9 +3,10 @@ import { measure } from '../src/shared/diagnostics.js';
 import { TIMELINE } from '../src/shared/scene.js';
 import { advance, largestGap, start } from './helpers.mjs';
 
-export const LONG = { count: 2000, steps: 1200, rounds: 4 };
+export const LONG = { count: 2000, steps: 1200, seeds: 6 };
 const IDS = ['js', 'blood', 'blood-simd', 'js-f64'];
 
+/** Mean energy and density per particle over the scenario played four times without a reset. */
 async function averages(id, seed) {
   const engine = await start(id, LONG.count, seed);
   let energy = 0, density = 0, samples = 0;
@@ -19,22 +20,27 @@ async function averages(id, seed) {
   return { energy: energy / samples, density: density / samples };
 }
 
-/** Mean energy and density per particle over the scenario played four times without a reset. */
+/**
+ * Long-run averages over several seeds. The motion is chaotic, so one seed alone moves the
+ * energy by several percent; averaging shows whether an engine is really biased.
+ * JavaScript runs only the first seed, where it has to equal Blood exactly.
+ */
 export async function longRun() {
-  const means = {};
-  for (const id of IDS) means[id] = await averages(id);
-  return means;
-}
-
-/** The same averages for one engine from different seeds: how much chaos alone moves them. */
-export async function seedSpread(seeds = 8) {
-  const runs = [];
-  for (let seed = 1; seed <= seeds; seed++) runs.push(await averages('blood', seed));
-  const spread = (key) => {
-    const v = runs.map((r) => r[key]);
-    return (Math.max(...v) - Math.min(...v)) / (v.reduce((a, b) => a + b) / v.length);
-  };
-  return { seeds, energy: spread('energy'), density: spread('density') };
+  const mean = (runs, key) => runs.reduce((sum, r) => sum + r[key], 0) / runs.length;
+  const means = {}, spread = {};
+  let firstBlood;
+  for (const id of ['blood', 'blood-simd', 'js-f64']) {
+    const runs = [];
+    for (let seed = 1; seed <= LONG.seeds; seed++) runs.push(await averages(id, seed));
+    means[id] = { energy: mean(runs, 'energy'), density: mean(runs, 'density') };
+    if (id !== 'blood') continue;
+    firstBlood = runs[0];
+    for (const key of ['energy', 'density']) {
+      const v = runs.map((r) => r[key]);
+      spread[key] = (Math.max(...v) - Math.min(...v)) / means.blood[key];
+    }
+  }
+  return { means, spread, firstBlood, firstJs: await averages('js', 1) };
 }
 
 /** Largest difference in any x or y from the JavaScript engine after a few steps. */

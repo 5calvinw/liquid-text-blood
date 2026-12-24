@@ -6,7 +6,6 @@ import test from 'node:test';
 import { P, NEIGHBOR_SLOTS } from '../src/shared/params.js';
 import { TIMELINE } from '../src/shared/scene.js';
 import { hashBits } from '../src/shared/stats.js';
-import { longRun } from './agreement.mjs';
 import { advance, largestGap, modules, start, wasmFile } from './helpers.mjs';
 
 for (const count of [500, 2000, 8000]) {
@@ -33,16 +32,6 @@ for (const id of ['blood-simd', 'js-f64']) {
     });
   });
 }
-
-test('every engine keeps the same energy and density over a long run', async () => {
-  const means = await longRun();
-  assert.deepEqual(means.blood, means.js);
-  for (const [id, m] of Object.entries(means)) {
-    assert.ok(Number.isFinite(m.energy), `${id} stays finite`);
-    assert.ok(Math.abs(m.energy / means.js.energy - 1) < 0.05, `${id} energy ${m.energy} vs ${means.js.energy}`);
-    assert.ok(Math.abs(m.density / means.js.density - 1) < 0.01, `${id} density ${m.density} vs ${means.js.density}`);
-  }
-});
 
 test('the goo behaves: it melts, splashes, stays on stage and re-forms', async () => {
   const engine = await start('js', 2000);

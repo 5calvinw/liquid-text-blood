@@ -33,7 +33,7 @@ if (ok) {
     && run('blood test', 'blood', ['test'], { cwd: engine });
   const results = await Promise.all([
     blood(),
-    run('engines and shared code', 'node', ['--expose-gc', ...spec, 'test/shared.test.mjs', 'test/engines.test.mjs']),
+    run('engines and shared code', 'node', ['--expose-gc', ...spec, 'test/shared.test.mjs', 'test/engines.test.mjs', 'test/long-run.test.mjs']),
     run('page in Chrome', 'node', [...spec, 'test/page.test.mjs'], { env: { BROWSER: 'chrome' } }),
     xvfb
       ? run('page in Firefox', 'xvfb-run', ['-a', 'node', ...spec, 'test/page.test.mjs'], { env: { BROWSER: 'firefox', HEADED: '1' } })
