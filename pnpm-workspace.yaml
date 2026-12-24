@@ -1,0 +1,3 @@
+# esbuild's postinstall only swaps its JS shim for the native binary; it works without it.
+allowBuilds:
+  esbuild: false
