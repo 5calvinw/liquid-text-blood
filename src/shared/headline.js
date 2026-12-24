@@ -40,6 +40,7 @@ const GLYPHS = {
 const WORD = 'LIQUID';
 const CAP = 0.4;                // cap height, in stage heights
 const TOP = 0.22;
+const INK_TOP = TOP - HALF - 0.01, INK_BOTTOM = TOP + 1.06 * CAP + HALF + 0.01; // no letter reaches past these
 const GAP = 0.34;               // between stroke centres of neighbouring letters
 
 const placed = (() => {
@@ -79,6 +80,7 @@ function lattice(spacing, out) {
   const rowH = spacing * Math.sqrt(3) / 2;
   let count = 0;
   for (let row = 0, y = rowH / 2; y < 1; row++, y += rowH) {
+    if (y < INK_TOP || y > INK_BOTTOM) continue;
     for (let x = (row & 1 ? 1 : 0.5) * spacing; x < ASPECT; x += spacing) {
       if (inHeadline(x, y)) {
         if (out) out.push(x, y);
