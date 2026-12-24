@@ -23,16 +23,29 @@ test "three particles find each other, and nobody else" {
     let first: [u32; 4] = [0; 4]
     let list: [u32; 8] = [0; 8]
     assert find_neighbors(2.0, 6, pos, start, mut first, mut list) == 2
-    assert first[1] == 1 && first[2] == 2 && first[3] == 2
-    assert list[0] == 1 && list[1] == 0
+    // Every list holds the particle itself too.
+    assert first[1] == 2 && first[2] == 4 && first[3] == 5
+    assert list[0] == 0 && list[1] == 1 && list[2] == 0 && list[3] == 1 && list[4] == 2
+}
+
+priv fn stage(width: f32, height: f32) -> Params {
+    Params {
+        dt: 1.0, width: width, height: height, h: 2.0, gravity: 0.0, form: 0.0, spring: 0.0,
+        damp: 0.0, vmax: 1.0, ptr_x: 0.0, ptr_y: 0.0, ptr_vx: 0.0, ptr_vy: 0.0, ptr_r: 1.0,
+        ptr_pull: 0.0, rho0: 1.0, grad: 1.0, cohesion: 0.25, relax: 1.0, viscosity: 0.0,
+    }
 }
 
 test "corrections cannot push a particle off the stage" {
-    let settings: [f32; 20] = [0.0; 20]
-    settings[1] = 10.0
-    settings[2] = 5.0
     let pos: [Vec2; 1] = [Vec2 { x: 9.0, y: 1.0 }]
     let by: [Vec2; 1] = [Vec2 { x: 50.0, y: -50.0 }]
-    apply_moves(Params.read(settings), by, mut pos)
+    apply_moves(stage(10.0, 5.0), 1, by, mut pos)
     assert pos[0].x == 9.5 && pos[0].y == 0.5
+}
+
+test "crowding pushes, and emptiness pulls no harder than cohesion" {
+    let p: Params = stage(10.0, 5.0)
+    assert multiplier(p, 1.5, 0.0, 0.0, 0.0) == 0.5
+    assert multiplier(p, 0.0, 0.0, 0.0, 0.0) == -0.25
+    assert multiplier(p, 2.0, 1.0, 1.0, 1.0) == 0.25
 }

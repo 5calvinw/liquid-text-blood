@@ -13,9 +13,8 @@ export const modules = { blood: compile('liquid-scalar.wasm'), 'blood-simd': com
 /** A freshly seeded engine at the start of the scenario. */
 export async function start(id, count, seed) {
   const layout = plan(count, seed);
-  const { n, cols, cells, slots, params } = layout;
   const engine = id === 'js' ? await createJs(layout) : id === 'js-f64' ? await createF64(layout)
-    : wrap(new WebAssembly.Instance(modules[id]).exports, n, cols, cells, slots, params);
+    : wrap(new WebAssembly.Instance(modules[id]).exports, layout);
   seedEngine(engine, layout);
   return { ...engine, layout };
 }

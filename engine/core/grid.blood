@@ -30,6 +30,7 @@ pub struct Vec2 {
 }
 
 /// Settings, laid out as `src/shared/params.js` says.
+@repr(C)
 pub struct Params {
     dt: f32
     width: f32
@@ -53,15 +54,6 @@ pub struct Params {
     viscosity: f32
 }
 
-pub fn Params.read(p: [f32]) -> Params {
-    Params {
-        dt: p[0], width: p[1], height: p[2], h: p[3], gravity: p[4], form: p[5],
-        spring: p[6], damp: p[7], vmax: p[8], ptr_x: p[9], ptr_y: p[10], ptr_vx: p[11],
-        ptr_vy: p[12], ptr_r: p[13], ptr_pull: p[14], rho0: p[15], grad: p[16],
-        cohesion: p[17], relax: p[18], viscosity: p[19],
-    }
-}
-
 @inline
 pub fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
     let r: f32 = v
@@ -77,8 +69,8 @@ pub fn cell_of(x: f32, y: f32, inv: f32, cols: u32) -> u32 {
     (x * inv + 1.0).to_u32() + (y * inv + 1.0).to_u32() * cols
 }
 
-/// Forces, pointer and prediction. Leaves predicted positions in `guess`, and counts
-/// particles per cell two places ahead in `start`.
+/// Forces, pointer and prediction. Leaves predicted positions in `guess` and their cells in
+/// `cell`, and counts particles per cell two places ahead in `start`.
 @overflow(wrap)
 pub fn predict(
     p: Params, cols: u32,
@@ -125,31 +117,32 @@ pub fn predict(
 /// Counting sort into cells. Afterwards cell `c` holds slots `start[c]..start[c + 1]`.
 @overflow(wrap)
 pub fn sort_cells(
-    state: [Particle], guess: [Vec2], cell: [u32],
-    mut start: [u32], mut order: [u32], mut pos: [Vec2], mut old: [Vec2],
+    guess: [Vec2], cell: [u32], mut start: [u32], mut order: [u32], mut pos: [Vec2],
 ) {
     for c in 2..start.len() { start[c] += start[c - 1] }
-    for i in 0..state.len() {
+    for i in 0..order.len() {
         let c: u64 = (cell[i] + 1).to_u64()
         let slot: u64 = start[c].to_u64()
         start[c] += 1
         order[slot] = i.to_u32()
         pos[slot] = guess[i]
-        old[slot] = Vec2 { x: state[i].x, y: state[i].y }
     }
 }
 
-/// Neighbour lists (all `j != i` within `h`), from three runs of cells per particle.
-/// The neighbours of `i` are `list[first[i]..first[i + 1]]`. Returns the number of pairs.
+/// Neighbour lists (everything within `h`, the particle itself included), from three runs of
+/// cells per particle. The neighbours of `i` are `list[first[i]..first[i + 1]]`. Storing every
+/// candidate and only then deciding whether to keep it avoids a branch the CPU cannot predict.
+/// Returns the number of pairs.
 @overflow(wrap)
 pub fn find_neighbors(
     h: f32, cols: u32, pos: [Vec2], start: [u32], mut first: [u32], mut list: [u32],
 ) -> u32 {
+    let n: u64 = first.len() - 1
     let h2: f32 = h * h
     let inv: f32 = 1.0 / h
-    let slots: u32 = list.len().to_u32()
+    let last: u32 = list.len().to_u32() - 1
     let count: u32 = 0
-    for i in 0..pos.len() {
+    for i in 0..n {
         first[i] = count
         let a: Vec2 = pos[i]
         let c: u32 = cell_of(a.x, a.y, inv, cols) - cols
@@ -160,36 +153,46 @@ pub fn find_neighbors(
                 let b: Vec2 = pos[j.to_u64()]
                 let dx: f32 = a.x - b.x
                 let dy: f32 = a.y - b.y
-                if dx * dx + dy * dy < h2 && j != i.to_u32() && count < slots {
-                    list[count.to_u64()] = j
-                    count += 1
-                }
+                list[count.to_u64()] = j
+                if dx * dx + dy * dy < h2 { count += 1 }
+                if count > last { count = last }
                 j += 1
             }
             c += cols
         }
     }
-    first[pos.len()] = count
-    count
+    first[n] = count
+    count - n.to_u32()
+}
+
+/// How hard to push on the neighbours of a particle: its density error (never pulling harder
+/// than `cohesion`) over the squared gradients of the constraint.
+@inline
+pub fn multiplier(p: Params, density: f32, gx: f32, gy: f32, square: f32) -> f32 {
+    let c: f32 = density - 1.0
+    if c < -p.cohesion { c = -p.cohesion }
+    c / (p.grad * p.grad * (gx * gx + gy * gy + square) + p.relax)
 }
 
 /// Apply one round of corrections and keep particles on the stage.
-pub fn apply_moves(p: Params, move_by: [Vec2], mut pos: [Vec2]) {
+pub fn apply_moves(p: Params, n: u64, move_by: [Vec2], mut pos: [Vec2]) {
     let hi_x: f32 = p.width - 0.5
     let hi_y: f32 = p.height - 0.5
-    for i in 0..pos.len() {
+    for i in 0..n {
         let a: Vec2 = pos[i]
         let d: Vec2 = move_by[i]
         pos[i] = Vec2 { x: clamp(a.x + d.x, 0.5, hi_x), y: clamp(a.y + d.y, 0.5, hi_y) }
     }
 }
 
-/// Velocities implied by how far each particle really moved.
-pub fn velocities(dt: f32, pos: [Vec2], old: [Vec2], mut vel: [Vec2]) {
+/// Velocities implied by how far each particle really moved from where `state` has it.
+pub fn velocities(
+    dt: f32, pos: [Vec2], order: [u32], state: [Particle], mut vel: [Vec2],
+) {
     let inv_dt: f32 = 1.0 / dt
-    for i in 0..pos.len() {
+    for i in 0..order.len() {
         let a: Vec2 = pos[i]
-        let b: Vec2 = old[i]
+        let b: Particle = state[order[i].to_u64()]
         vel[i] = Vec2 { x: (a.x - b.x) * inv_dt, y: (a.y - b.y) * inv_dt }
     }
 }

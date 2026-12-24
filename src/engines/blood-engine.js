@@ -1,35 +1,31 @@
-// Loader glue for the Blood engine. It allocates the buffers inside WebAssembly memory
-// with Blood's own allocator, then exposes the same interface as js-engine.js.
-export async function createEngine({ n, cols, cells, slots, params: paramCount }, url) {
+// Loader glue for the Blood engine. It adds fresh pages to WebAssembly memory for the
+// buffers, then exposes the same interface as js-engine.js.
+export async function createEngine(plan, url) {
   const source = await WebAssembly.instantiateStreaming(fetch(url));
-  return wrap(source.instance.exports, n, cols, cells, slots, paramCount);
+  return wrap(source.instance.exports, plan);
 }
 
-// Floats per record for the first slices: params, state, pos, old, move.
-const WIDTH = [1, 8, 2, 2, 2];
-
-export function wrap(wasm, n, cols, cells, slots, paramCount) {
-  wasm.__wasm_call_ctors();
-  // Lengths in the order lt_step takes its slices; all elements are 4 bytes wide.
-  const lengths = [paramCount, 8 * n, 2 * n, 2 * n, 2 * n, n, n, n, n, cells + 2, n + 1, slots];
-  const total = lengths.reduce((a, b) => a + b, 0) * 4;
-  const base = wasm.blood_alloc(total, 16) >>> 0;
-  if (!base) throw new Error('Out of WebAssembly memory');
-  new Uint8Array(wasm.memory.buffer, base, total).fill(0);
+export function wrap({ memory, lt_step }, { n, cols, cells, slots, params: paramCount }) {
+  // [records, 4-byte values per record] in the order lt_step takes its slices. `pos`,
+  // `scratch` and `lam` have four spare records, which the SIMD build uses as padding.
+  const slices = [
+    [1, paramCount], [n, 8], [n + 4, 2], [n + 4, 2], [n + 4, 1],
+    [n, 1], [cells + 2, 1], [n + 1, 1], [slots, 1], [slots, 1], [slots, 1],
+  ];
+  const total = slices.reduce((sum, [records, width]) => sum + records * width, 0) * 4;
+  // New pages arrive zeroed, and no other code uses them.
+  let at = memory.grow(Math.ceil(total / 65536)) * 65536;
   const args = [cols];
-  const views = [];
-  let at = base;
-  for (const len of lengths) {
-    // Blood counts whole records: 8 floats per particle, 2 per point.
-    args.push(at, len / (WIDTH[views.length] ?? 1));
-    views.push(new Float32Array(wasm.memory.buffer, at, len));
-    at += len * 4;
-  }
-  const [params, state] = views;
+  const [params, state] = slices.map(([records, width]) => {
+    const view = new Float32Array(memory.buffer, at, records * width);
+    args.push(at, records);
+    at += view.byteLength;
+    return view;
+  });
   return {
     n, params, state,
     /** Advance one timestep; returns how many neighbour pairs were found. */
-    step: wasm.lt_step.bind(null, ...args),
-    bytes: wasm.memory.buffer.byteLength,
+    step: lt_step.bind(null, ...args),
+    bytes: memory.buffer.byteLength,
   };
 }

@@ -1,30 +1,20 @@
 /// The SIMD solver: the same algorithm as `liquid.scalar`, four neighbours at a time.
 /// Sums are added in a different order, so results drift from the scalar engines by rounding.
 ///
-/// Lists rarely end on a multiple of four. The last group is padded with the particle itself:
-/// at distance zero its position terms vanish, and the masks leave it out of the density.
+/// `pos` and `lam` have four spare entries. They hold a particle parked far outside the grid,
+/// beyond anybody's reach, so every loop can work in whole groups of four with no tail case.
 namespace liquid.simd
 
-/// Up to four neighbours of `i`, starting at `k`; slots past `end` hold `i`.
-@inline(always)
-@overflow(wrap)
-priv fn group(list: [u32], k: u64, end: u64, i: u64) -> [u64; 4] {
-    if k + 4 <= end {
-        [list[k].to_u64(), list[k + 1].to_u64(), list[k + 2].to_u64(), list[k + 3].to_u64()]
-    } else {
-        let j0: u64 = list[k].to_u64()
-        let j1: u64 = i
-        let j2: u64 = i
-        if k + 1 < end { j1 = list[k + 1].to_u64() }
-        if k + 2 < end { j2 = list[k + 2].to_u64() }
-        [j0, j1, j2, i]
-    }
-}
+/// Where the parked particles wait.
+const FAR: f32 = -1000.0
 
-@inline(always)
-priv fn gather(v: [f32], j: [u64; 4]) -> simd<f32, 4> {
-    std.simd.f32x4.from_array([v[j[0]], v[j[1]], v[j[2]], v[j[3]]])
-}
+/// Which of four candidates to keep, packed to the front, for each of the 16 outcomes.
+const KEEP: [u32; 64] = [
+    0, 0, 0, 0,  0, 0, 0, 0,  1, 0, 0, 0,  0, 1, 0, 0,
+    2, 0, 0, 0,  0, 2, 0, 0,  1, 2, 0, 0,  0, 1, 2, 0,
+    3, 0, 0, 0,  0, 3, 0, 0,  1, 3, 0, 0,  0, 1, 3, 0,
+    2, 3, 0, 0,  0, 2, 3, 0,  1, 2, 3, 0,  0, 1, 2, 3,
+]
 
 /// Four points with their coordinates split into lanes.
 @derive(Copy)
@@ -33,16 +23,39 @@ struct Quad {
     y: simd<f32, 4>
 }
 
+/// Both coordinates of a point as one 64-bit value, so that it loads in one go.
 @inline(always)
-priv fn points(v: [liquid.Vec2], j: [u64; 4]) -> Quad {
-    let a: liquid.Vec2 = v[j[0]]
-    let b: liquid.Vec2 = v[j[1]]
-    let c: liquid.Vec2 = v[j[2]]
-    let d: liquid.Vec2 = v[j[3]]
+priv fn bits(v: liquid.Vec2) -> f64 {
+    f64.from_bits(v.x.to_bits().to_u64() | (v.y.to_bits().to_u64() << 32))
+}
+
+/// Points `a` and `b` in one vector: a.x, a.y, b.x, b.y.
+@inline(always)
+priv fn two(a: liquid.Vec2, b: liquid.Vec2) -> simd<f32, 4> {
+    let raw: [u8; 16] = [0; 16]
+    std.simd.f64x2.store(std.simd.f64x2.from_array([bits(a), bits(b)]), mut raw, 0)
+    std.simd.f32x4.load(raw, 0)
+}
+
+@inline(always)
+priv fn quad(a: liquid.Vec2, b: liquid.Vec2, c: liquid.Vec2, d: liquid.Vec2) -> Quad {
+    let ab: simd<f32, 4> = two(a, b)
+    let cd: simd<f32, 4> = two(c, d)
     Quad {
-        x: std.simd.f32x4.from_array([a.x, b.x, c.x, d.x])
-        y: std.simd.f32x4.from_array([a.y, b.y, c.y, d.y])
+        x: std.simd.f32x4.from_array([ab.lane(0), ab.lane(2), cd.lane(0), cd.lane(2)])
+        y: std.simd.f32x4.from_array([ab.lane(1), ab.lane(3), cd.lane(1), cd.lane(3)])
     }
+}
+
+/// Entries `j` of `v`.
+@inline(always)
+priv fn gather(v: [liquid.Vec2], j: [u32; 4]) -> Quad {
+    quad(v[j[0].to_u64()], v[j[1].to_u64()], v[j[2].to_u64()], v[j[3].to_u64()])
+}
+
+@inline(always)
+priv fn four_of(list: [u32], k: u64) -> [u32; 4] {
+    std.simd.u32x4.to_array(std.simd.u32x4.load_slice(list, k))
 }
 
 @inline(always)
@@ -51,154 +64,209 @@ priv fn sum4(v: simd<f32, 4>) -> f32 {
     (a[0] + a[1]) + (a[2] + a[3])
 }
 
-@overflow(wrap)
-priv fn solve_lambda(
-    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32],
-    mut lam: [f32], mut dens: [f32],
-) {
-    let h2s: f32 = p.h * p.h
-    let h6: f32 = h2s * h2s * h2s
-    let inv_rho0: f32 = 1.0 / p.rho0
-    let g2: f32 = p.grad * p.grad
-    let floor: f32 = -p.cohesion
-    let zero: simd<f32, 4> = std.simd.f32x4.splat(0.0)
-    let h: simd<f32, 4> = std.simd.f32x4.splat(p.h)
-    let h2: simd<f32, 4> = std.simd.f32x4.splat(h2s)
-    let tiny: simd<f32, 4> = std.simd.f32x4.splat(0.000001)
-    for i in 0..pos.len() {
-        let a: liquid.Vec2 = pos[i]
-        let xi: simd<f32, 4> = std.simd.f32x4.splat(a.x)
-        let yi: simd<f32, 4> = std.simd.f32x4.splat(a.y)
-        let sum: simd<f32, 4> = zero
-        let gx: simd<f32, 4> = zero
-        let gy: simd<f32, 4> = zero
-        let gg: simd<f32, 4> = zero
-        let end: u64 = first[i + 1].to_u64()
-        let k: u64 = first[i].to_u64()
-        while k < end {
-            let j: [u64; 4] = group(list, k, end, i)
-            let b: Quad = points(pos, j)
-            let dx: simd<f32, 4> = xi - b.x
-            let dy: simd<f32, 4> = yi - b.y
-            let r2: simd<f32, 4> = dx * dx + dy * dy
-            let near: simd<bool, 4> = (r2 < h2) & (r2 > zero)
-            let w: simd<f32, 4> = std.simd.f32x4.select(near, h2 - r2, zero)
-            let r: simd<f32, 4> = std.simd.f32x4.sqrt(r2)
-            let t: simd<f32, 4> = std.simd.f32x4.select(near, h - r, zero)
-            let t2: simd<f32, 4> = t * t
-            let s: simd<f32, 4> = t2 / (r + tiny)
-            sum = sum + w * w * w
-            gx = gx + s * dx
-            gy = gy + s * dy
-            gg = gg + t2 * t2
-            k += 4
-        }
-        let sgx: f32 = sum4(gx)
-        let sgy: f32 = sum4(gy)
-        let d: f32 = (h6 + sum4(sum)) * inv_rho0
-        let c: f32 = d - 1.0
-        if c < floor { c = floor }
-        dens[i] = d
-        lam[i] = c / (g2 * (sgx * sgx + sgy * sgy + sum4(gg)) + p.relax)
-    }
+@inline(always)
+priv fn splat(v: f32) -> simd<f32, 4> { std.simd.f32x4.splat(v) }
+
+/// `h² - r²` for each lane, or zero out of reach.
+@inline(always)
+priv fn weight(h2: simd<f32, 4>, r2: simd<f32, 4>) -> simd<f32, 4> {
+    std.simd.f32x4.select(r2 < h2, h2 - r2, splat(0.0))
 }
 
+/// `liquid.find_neighbors`, testing four candidates at once. Each list is topped up to a
+/// multiple of four with a parked particle. Returns the number of pairs.
 @overflow(wrap)
-priv fn solve_moves(
-    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32], lam: [f32],
-    mut move_by: [liquid.Vec2],
-) {
-    let zero: simd<f32, 4> = std.simd.f32x4.splat(0.0)
-    let h: simd<f32, 4> = std.simd.f32x4.splat(p.h)
-    let h2: simd<f32, 4> = std.simd.f32x4.splat(p.h * p.h)
-    let tiny: simd<f32, 4> = std.simd.f32x4.splat(0.000001)
-    for i in 0..pos.len() {
+priv fn find_neighbors(
+    h: f32, cols: u32, pos: [liquid.Vec2], start: [u32], mut first: [u32], mut list: [u32],
+) -> u32 {
+    let n: u64 = first.len() - 1
+    let h2: simd<f32, 4> = splat(h * h)
+    let inv: f32 = 1.0 / h
+    let last: u64 = list.len() - 8
+    let parked: simd<u32, 4> = std.simd.u32x4.splat(n.to_u32())
+    let count: u64 = 0
+    let pairs: u64 = 0
+    for i in 0..n {
+        let from: u64 = count
+        first[i] = count.to_u32()
         let a: liquid.Vec2 = pos[i]
-        let xi: simd<f32, 4> = std.simd.f32x4.splat(a.x)
-        let yi: simd<f32, 4> = std.simd.f32x4.splat(a.y)
-        let li: simd<f32, 4> = std.simd.f32x4.splat(lam[i])
-        let mx: simd<f32, 4> = zero
-        let my: simd<f32, 4> = zero
-        let end: u64 = first[i + 1].to_u64()
-        let k: u64 = first[i].to_u64()
-        while k < end {
-            let j: [u64; 4] = group(list, k, end, i)
-            let b: Quad = points(pos, j)
-            let dx: simd<f32, 4> = xi - b.x
-            let dy: simd<f32, 4> = yi - b.y
-            let r2: simd<f32, 4> = dx * dx + dy * dy
-            let r: simd<f32, 4> = std.simd.f32x4.sqrt(r2)
-            let t: simd<f32, 4> = std.simd.f32x4.select(r2 < h2, h - r, zero)
-            let s: simd<f32, 4> = (li + gather(lam, j)) * (t * t) / (r + tiny)
-            mx = mx + s * dx
-            my = my + s * dy
-            k += 4
+        let xi: simd<f32, 4> = splat(a.x)
+        let yi: simd<f32, 4> = splat(a.y)
+        let c: u32 = liquid.cell_of(a.x, a.y, inv, cols) - cols
+        for _ in 0..3 {
+            let end: u32 = start[(c + 2).to_u64()]
+            let j: u32 = start[(c - 1).to_u64()]
+            // Reading past `end` is harmless: those particles are at least two cells away.
+            while j < end {
+                let at: u64 = j.to_u64()
+                let b: Quad = quad(pos[at], pos[at + 1], pos[at + 2], pos[at + 3])
+                let dx: simd<f32, 4> = xi - b.x
+                let dy: simd<f32, 4> = yi - b.y
+                let hit: u32 = std.simd.boolx4.bitmask(dx * dx + dy * dy < h2)
+                let kept: simd<u32, 4> = std.simd.u32x4.load_slice(KEEP, (hit * 4).to_u64())
+                std.simd.u32x4.store_slice(std.simd.u32x4.splat(j) + kept, mut list, count)
+                count += hit.popcount().to_u64()
+                if count > last { count = last }
+                j += 4
+            }
+            c += cols
         }
-        move_by[i] = liquid.Vec2 { x: p.grad * sum4(mx), y: p.grad * sum4(my) }
+        pairs += count - from
+        std.simd.u32x4.store_slice(parked, mut list, count)
+        count = (count + 3) & 0xffff_fffc
     }
+    first[n] = count.to_u32()
+    (pairs - n).to_u32()
 }
 
-@overflow(wrap)
-priv fn finish(
-    p: liquid.Params, pos: [liquid.Vec2], first: [u32], list: [u32], order: [u32],
-    vel: [liquid.Vec2], dens: [f32], mut state: [liquid.Particle],
-) {
-    let visc: f32 = p.viscosity / p.rho0
-    let zero: simd<f32, 4> = std.simd.f32x4.splat(0.0)
-    let h2: simd<f32, 4> = std.simd.f32x4.splat(p.h * p.h)
-    for i in 0..pos.len() {
-        let a: liquid.Vec2 = pos[i]
-        let xi: simd<f32, 4> = std.simd.f32x4.splat(a.x)
-        let yi: simd<f32, 4> = std.simd.f32x4.splat(a.y)
-        let own: liquid.Vec2 = vel[i]
-        let u: simd<f32, 4> = std.simd.f32x4.splat(own.x)
-        let v: simd<f32, 4> = std.simd.f32x4.splat(own.y)
-        let mx: simd<f32, 4> = zero
-        let my: simd<f32, 4> = zero
-        let end: u64 = first[i + 1].to_u64()
-        let k: u64 = first[i].to_u64()
-        while k < end {
-            let j: [u64; 4] = group(list, k, end, i)
-            let b: Quad = points(pos, j)
-            let dx: simd<f32, 4> = xi - b.x
-            let dy: simd<f32, 4> = yi - b.y
-            let r2: simd<f32, 4> = dx * dx + dy * dy
-            let w: simd<f32, 4> = std.simd.f32x4.select(r2 < h2, h2 - r2, zero)
-            let w3: simd<f32, 4> = w * w * w
-            let q: Quad = points(vel, j)
-            mx = mx + w3 * (q.x - u)
-            my = my + w3 * (q.y - v)
-            k += 4
-        }
-        let to: u64 = order[i].to_u64()
-        state[to].x = a.x
-        state[to].y = a.y
-        state[to].vx = own.x + visc * sum4(mx)
-        state[to].vy = own.y + visc * sum4(my)
-        state[to].density = dens[i]
-    }
+@derive(Copy)
+struct Sums {
+    weight: f32
+    x: f32
+    y: f32
+    square: f32
 }
+
+/// Kernel sums over the neighbours of `a`. Leaves each pair's gradient in `ex` and `ey`.
+@inline(always)
+@overflow(wrap)
+priv fn gradients(
+    a: liquid.Vec2, h2: f32, pos: [liquid.Vec2], near: [u32], mut ex: [f32], mut ey: [f32],
+) -> Sums {
+    let ax: simd<f32, 4> = splat(a.x)
+    let ay: simd<f32, 4> = splat(a.y)
+    let reach: simd<f32, 4> = splat(h2)
+    let sum: simd<f32, 4> = splat(0.0)
+    let gx: simd<f32, 4> = splat(0.0)
+    let gy: simd<f32, 4> = splat(0.0)
+    let gg: simd<f32, 4> = splat(0.0)
+    let k: u64 = 0
+    while k < near.len() {
+        let b: Quad = gather(pos, four_of(near, k))
+        let dx: simd<f32, 4> = ax - b.x
+        let dy: simd<f32, 4> = ay - b.y
+        let r2: simd<f32, 4> = dx * dx + dy * dy
+        let w: simd<f32, 4> = weight(reach, r2)
+        let s: simd<f32, 4> = w * w
+        let x: simd<f32, 4> = s * dx
+        let y: simd<f32, 4> = s * dy
+        std.simd.f32x4.store_slice(x, mut ex, k)
+        std.simd.f32x4.store_slice(y, mut ey, k)
+        sum = sum + s * w
+        gx = gx + x
+        gy = gy + y
+        gg = gg + s * s * r2
+        k += 4
+    }
+    Sums { weight: sum4(sum), x: sum4(gx), y: sum4(gy), square: sum4(gg) }
+}
+
+/// Sum of the stored gradients, each weighted by both particles' multipliers.
+@inline(always)
+@overflow(wrap)
+priv fn corrections(li: f32, lam: [f32], near: [u32], ex: [f32], ey: [f32]) -> liquid.Vec2 {
+    let own: simd<f32, 4> = splat(li)
+    let mx: simd<f32, 4> = splat(0.0)
+    let my: simd<f32, 4> = splat(0.0)
+    let k: u64 = 0
+    while k < near.len() {
+        let j: [u32; 4] = four_of(near, k)
+        let l: simd<f32, 4> = own + std.simd.f32x4.from_array([
+            lam[j[0].to_u64()], lam[j[1].to_u64()], lam[j[2].to_u64()], lam[j[3].to_u64()],
+        ])
+        mx = mx + l * std.simd.f32x4.load_slice(ex, k)
+        my = my + l * std.simd.f32x4.load_slice(ey, k)
+        k += 4
+    }
+    liquid.Vec2 { x: sum4(mx), y: sum4(my) }
+}
+
+/// Kernel-weighted velocity differences and density around `a`, which moves at `u`.
+@inline(always)
+@overflow(wrap)
+priv fn blend(
+    a: liquid.Vec2, u: liquid.Vec2, h2: f32,
+    pos: [liquid.Vec2], vel: [liquid.Vec2], near: [u32],
+) -> Sums {
+    let ax: simd<f32, 4> = splat(a.x)
+    let ay: simd<f32, 4> = splat(a.y)
+    let ux: simd<f32, 4> = splat(u.x)
+    let uy: simd<f32, 4> = splat(u.y)
+    let reach: simd<f32, 4> = splat(h2)
+    let sum: simd<f32, 4> = splat(0.0)
+    let mx: simd<f32, 4> = splat(0.0)
+    let my: simd<f32, 4> = splat(0.0)
+    let k: u64 = 0
+    while k < near.len() {
+        let j: [u32; 4] = four_of(near, k)
+        let b: Quad = gather(pos, j)
+        let dx: simd<f32, 4> = ax - b.x
+        let dy: simd<f32, 4> = ay - b.y
+        let w: simd<f32, 4> = weight(reach, dx * dx + dy * dy)
+        let w3: simd<f32, 4> = w * w * w
+        let v: Quad = gather(vel, j)
+        sum = sum + w3
+        mx = mx + w3 * (v.x - ux)
+        my = my + w3 * (v.y - uy)
+        k += 4
+    }
+    Sums { weight: sum4(sum), x: sum4(mx), y: sum4(my), square: 0.0 }
+}
+
 /// Advance one timestep. JavaScript owns the buffers and passes the same ones every time.
-/// `scratch` holds predictions, then corrections, then velocities.
+/// `scratch` holds predictions, then corrections, then velocities; `first` holds each
+/// particle's cell until the neighbour lists need it.
 @export("lt_step")
 pub fn step(
-    cols: u32, params: [f32], mut state: [liquid.Particle],
-    mut pos: [liquid.Vec2], mut old: [liquid.Vec2], mut scratch: [liquid.Vec2],
-    mut lam: [f32], mut dens: [f32],
-    mut cell: [u32], mut order: [u32], mut start: [u32], mut first: [u32], mut list: [u32],
-    iterations: u32,
+    cols: u32, params: [liquid.Params], mut state: [liquid.Particle],
+    mut pos: [liquid.Vec2], mut scratch: [liquid.Vec2], mut lam: [f32],
+    mut order: [u32], mut start: [u32], mut first: [u32], mut list: [u32],
+    mut pair_x: [f32], mut pair_y: [f32], iterations: u32,
 ) -> u32 {
-    let p: liquid.Params = liquid.Params.read(params)
-    liquid.predict(p, cols, state, mut scratch, mut cell, mut start)
-    liquid.sort_cells(state, scratch, cell, mut start, mut order, mut pos, mut old)
-    let pairs: u32 = liquid.find_neighbors(p.h, cols, pos, start, mut first, mut list)
+    let p: view liquid.Params = params[0]
+    let n: u64 = order.len()
+    let h2: f32 = p.h * p.h
+    let inv_rho0: f32 = 1.0 / p.rho0
+    liquid.predict(p, cols, state, mut scratch, mut first, mut start)
+    liquid.sort_cells(scratch, first, mut start, mut order, mut pos)
+    for i in n..pos.len() { pos[i] = liquid.Vec2 { x: FAR, y: FAR } }
+    let pairs: u32 = find_neighbors(p.h, cols, pos, start, mut first, mut list)
+
     for _ in 0..iterations {
-        solve_lambda(p, pos, first, list, mut lam, mut dens)
-        solve_moves(p, pos, first, list, lam, mut scratch)
-        liquid.apply_moves(p, scratch, mut pos)
+        // Density constraint at each particle, and the multiplier that would correct it.
+        for i in 0..n {
+            let from: u64 = first[i].to_u64()
+            let to: u64 = first[i + 1].to_u64()
+            let t: Sums = gradients(
+                pos[i], h2, pos, list[from..to], mut pair_x[from..to], mut pair_y[from..to],
+            )
+            lam[i] = liquid.multiplier(p, t.weight * inv_rho0, t.x, t.y, t.square)
+        }
+        // Each particle's share of the corrections (Jacobi: read all, then write).
+        for i in 0..n {
+            let from: u64 = first[i].to_u64()
+            let to: u64 = first[i + 1].to_u64()
+            let m: liquid.Vec2 =
+                corrections(lam[i], lam, list[from..to], pair_x[from..to], pair_y[from..to])
+            scratch[i] = liquid.Vec2 { x: p.grad * m.x, y: p.grad * m.y }
+        }
+        liquid.apply_moves(p, n, scratch, mut pos)
     }
-    liquid.velocities(p.dt, pos, old, mut scratch)
-    finish(p, pos, first, list, order, scratch, dens, mut state)
+
+    liquid.velocities(p.dt, pos, order, state, mut scratch)
+    // Smooth velocities over neighbours and hand the state back in the caller's order.
+    let visc: f32 = p.viscosity * inv_rho0
+    for i in 0..n {
+        let u: liquid.Vec2 = scratch[i]
+        let near: [u32] = list[first[i].to_u64()..first[i + 1].to_u64()]
+        let t: Sums = blend(pos[i], u, h2, pos, scratch, near)
+        let at: u64 = order[i].to_u64()
+        state[at].x = pos[i].x
+        state[at].y = pos[i].y
+        state[at].vx = u.x + visc * t.x
+        state[at].vy = u.y + visc * t.y
+        state[at].density = t.weight * inv_rho0
+    }
     pairs
 }
 

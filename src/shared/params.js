@@ -12,7 +12,7 @@ export const DT = 1 / 60;
 export const H = 2.2;
 export const ITERATIONS = 4;
 /** Neighbour-list slots per particle, on average. The tests check it is never filled. */
-export const NEIGHBOR_SLOTS = 40;
+export const NEIGHBOR_SLOTS = 32;
 export const DEFAULT_SEED = 0x1b100d;
 
 /** Sum of the poly6 kernel over a hexagonal lattice with spacing 1: density at rest. */
@@ -46,8 +46,8 @@ export function writeDefaults(p, width, height) {
   p[P.VMAX] = 0.75 * H / DT;
   p[P.PTR_R] = 0.11 * height;
   p[P.RHO0] = rho0;
-  // Ratio of the spiky-gradient and poly6 normalisers in 2D, over rest density.
-  p[P.GRAD] = 7.5 * H * H * H / rho0;
+  // The kernel is (h² - r²)³, so its gradient is -6 (h² - r²)² times the offset. No square root.
+  p[P.GRAD] = 6 / rho0;
   p[P.COHESION] = 0.06;
   p[P.RELAX] = FIRM;
   p[P.VISCOSITY] = 0.12;
