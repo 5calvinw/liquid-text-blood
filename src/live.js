@@ -6,6 +6,7 @@ import { createRenderer } from './shared/renderer.js';
 
 const REFORM_AFTER = 2.6;     // seconds without touching before the letters come back
 const SAMPLES = 90;
+const FRAME_MS = 1000 / 60;
 
 export function createLive(canvas, onStats) {
   const renderer = createRenderer(canvas);
@@ -16,19 +17,22 @@ export function createLive(canvas, onStats) {
   let softness = 0;
   let last = 0, owed = 0, taken = 0, pairs = 0, frames = 0, shown = 0;
   let recording = null;
+  let layout = null, stepMs = 0;
 
   async function use(nextId, nextCount) {
     const ticket = ++loading;
-    const layout = plan(nextCount);
-    const next = await loadEngine(nextId, layout);
+    // Laying out many particles takes a while, so switching engines reuses the last layout.
+    if (layout?.n !== nextCount) layout = plan(nextCount);
+    const wanted = layout;
+    const next = await loadEngine(nextId, wanted);
     if (ticket !== loading) return;
-    seedEngine(next, layout);
+    seedEngine(next, wanted);
     // Switching engine at the same count carries the goo over mid-splash.
     if (engine && nextCount === count) {
       next.state.set(engine.state);
       next.params.set(engine.params);
     }
-    engine = next; id = nextId; count = nextCount; taken = 0;
+    engine = next; id = nextId; count = nextCount; taken = 0; stepMs = 0;
   }
 
   function place(event) {
@@ -68,13 +72,16 @@ export function createLive(canvas, onStats) {
     setForm(engine, next, softness);
     const from = performance.now();
     pairs = engine.step(ITERATIONS);
-    times[taken++ % SAMPLES] = performance.now() - from;
+    stepMs = performance.now() - from;
+    times[taken++ % SAMPLES] = stepMs;
   }
 
   function frame(now) {
     requestAnimationFrame(frame);
     if (!running || !engine) { last = now; return; }
-    owed = Math.min(owed + (now - last) / 1000, 2.5 * DT);
+    // Too many particles for real time: one step per frame, so the liquid slows down
+    // but the page doesn't stall trying to catch up.
+    owed = Math.min(owed + (now - last) / 1000, (stepMs > FRAME_MS / 2 ? 1 : 2.5) * DT);
     last = now;
     for (; owed >= DT; owed -= DT) step();
     renderer?.draw(engine, engine.params[P.WIDTH], engine.params[P.HEIGHT], id.startsWith('js') ? 'js' : 'blood');

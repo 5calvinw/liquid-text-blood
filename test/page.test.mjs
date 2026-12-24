@@ -61,6 +61,28 @@ test(`${name}: every engine can be switched to, and stats update`, async () => {
   }
 });
 
+test(`${name}: the slider reaches 100,000 particles and they move`, async () => {
+  const slide = (to) => page.evaluate((v) => {
+    const c = document.getElementById('count');
+    c.value = v === 'max' ? c.max : v;
+    c.dispatchEvent(new Event('input'));
+  }, to);
+  await page.locator('input[value="blood-simd"]').check({ force: true });
+  await slide('max');
+  await page.waitForFunction(() => window.liquid.live.snapshot().count === 100000, null, { polling: 500 });
+  const reading = () => page.evaluate(() => {
+    const { state } = window.liquid.live.snapshot();
+    return { finite: state.every(Number.isFinite), y: state[1] };
+  });
+  await page.click('#melt');
+  const before = await reading();
+  await page.waitForFunction((y) => Math.abs(window.liquid.live.snapshot().state[1] - y) > 1, before.y, { polling: 500 });
+  assert.ok((await reading()).finite);
+  await page.click('#melt');
+  await slide(0);
+  await page.waitForFunction(() => window.liquid.live.snapshot().count === 500);
+});
+
 test(`${name}: the quick benchmark runs, agrees and exports JSON`, async () => {
   await page.selectOption('#preset', 'quick');
   await page.click('#bench');

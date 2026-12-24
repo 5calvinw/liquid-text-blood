@@ -3,7 +3,7 @@ import { runBenchmark } from './bench.js';
 import { resultsView, publishedView } from './report-view.js';
 
 const $ = (id) => document.getElementById(id);
-const COUNTS = [500, 1000, 2000, 3000, 4000, 6000, 8000, 12000, 16000];
+const COUNTS = [500, 1000, 2000, 3000, 4000, 6000, 8000, 12000, 16000, 24000, 32000, 50000, 75000, 100000];
 const number = (v) => v.toLocaleString('en');
 
 const live = createLive($('stage'), (s) => {
@@ -22,7 +22,6 @@ function notify(text) {
 async function choose() {
   const id = document.querySelector('input[name="engine"]:checked').value;
   const count = COUNTS[$('count').value];
-  $('count-out').textContent = number(count);
   try {
     await live.use(id, count);
     document.body.dataset.look = id === 'js' ? 'js' : 'blood';
@@ -32,7 +31,13 @@ async function choose() {
   }
 }
 for (const input of document.querySelectorAll('input[name="engine"]')) input.addEventListener('change', choose);
-$('count').addEventListener('input', choose);
+// Label at once, but load only when the slider rests: big counts take a moment to lay out.
+let resting = 0;
+$('count').addEventListener('input', () => {
+  $('count-out').textContent = number(COUNTS[$('count').value]);
+  clearTimeout(resting);
+  resting = setTimeout(choose, 150);
+});
 $('melt').addEventListener('click', () => { $('melt').textContent = live.toggle() ? 'Re-form' : 'Melt'; });
 
 let result = null;
