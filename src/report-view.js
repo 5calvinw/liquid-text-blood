@@ -121,7 +121,7 @@ ${asHtml(startupTable([{ ...result, name: 'This browser' }]))}${asHtml(memoryTab
 const code = (text) => text.replace(/`([^`]+)`/g, '<code>$1</code>');
 /** The published runs, from results/summary.json. */
 export function publishedView({ results, build, notes, environment, commands }) {
-  return `${notes.headline.map((t) => `<p class="verdict">${code(t)}</p>`).join('')}
+  return `${notes.headline.map((t, i) => `<p${i < 3 ? ' class="verdict"' : ''}>${code(t)}</p>`).join('')}
 ${results.map((r) => `<h3>Speed in ${r.name}</h3>${asHtml(mainTable(r))}${bars(r)}${asHtml(extraTable(r))}`).join('')}
 <h3>Particles at 60 FPS</h3>${asHtml(capacityTable(results))}<p>${code(notes.capacity)}</p>
 <h3>Size</h3>${asHtml(sizeTable(build))}<p>${code(notes.size)}</p>${asHtml(sharedTable(build))}
