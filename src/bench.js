@@ -8,7 +8,7 @@ import { summarize, median, percentile, shuffle, hashBits } from './shared/stats
 import path from './shared/pointer-path.json';
 
 export const PRESETS = {
-  full: { counts: [1000, 2000, 4000, 8000], repeats: 5, warmup: 40, startups: 15, capacity: true },
+  full: { counts: [1000, 2000, 4000, 8000, 16000], repeats: 5, warmup: 40, startups: 15, capacity: true },
   quick: { counts: [1000, 4000], repeats: 2, warmup: 20, startups: 5, capacity: false },
 };
 export const FRAME_BUDGET_MS = 1000 / 60;

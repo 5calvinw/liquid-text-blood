@@ -1,10 +1,10 @@
 // Turns results/*.json and dist/build-info.json into results/summary.json (shown on the page)
 // and README.md. Every number in either comes from those files or is measured here.
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { earlyGaps, longRun, seedSpread, LONG } from '../test/agreement.mjs';
+import { earlyGaps, longRun, LONG } from '../test/agreement.mjs';
 import { verdict } from '../src/shared/stats.js';
 import {
-  asMarkdown, capacityTable, extraTable, mainTable, memoryTable, sharedTable, sizeTable, startupTable,
+  asMarkdown, capacityTable, extraTable, mainTable, memoryTable, sharedTable, sizeTable, startupTable, tuningTable,
 } from '../src/report-view.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
@@ -12,7 +12,9 @@ const build = read('dist/build-info.json');
 const full = ['chrome', 'firefox'].map((id) => read(`results/${id}.json`));
 const results = full.map(({ runs, runOrder, ...rest }) => rest);
 for (const r of results) if (r.preset !== 'full') throw new Error(`${r.name} results are from the ${r.preset} preset`);
-const gaps = await earlyGaps(), means = await longRun(), spread = await seedSpread();
+const before = read('results/v1.json');
+const gaps = await earlyGaps(), { means, spread, firstBlood, firstJs } = await longRun();
+if (firstJs.energy !== firstBlood.energy) throw new Error('JavaScript and Blood disagree over a long run');
 
 const num = (v) => v.toLocaleString('en');
 // One decimal for clear gaps, two for small ones, so 1.05× never reads as 1.0× or 1.1×.
@@ -38,7 +40,7 @@ function sentence(r, a, b, nameA, nameB) {
   return parts.join('; ');
 }
 const { js, blood } = build.sizes.engines;
-const pct = (id, key) => `${(Math.abs(means[id][key] / means.js[key] - 1) * 100).toFixed(2)}%`;
+const pct = (id, key) => `${(Math.abs(means[id][key] / means.blood[key] - 1) * 100).toFixed(2)}%`;
 const identical = results.every((r) => r.agreement.every((a) => a.jsAndBloodIdentical));
 if (!identical) throw new Error('JavaScript and Blood ended a run with different particles');
 const cfg = results[0].config;
@@ -47,6 +49,7 @@ const samples = cfg.repeats * cfg.stepsPerRun;
 const ms = (v) => `${v.toFixed(1)} ms`;
 const startupLine = `Startup to the end of the first step: ${results.map(({ name, startup: s }) => `${ms(s.blood.total)} for Blood and ${ms(s.js.total)} for JavaScript in ${name}`).join(', ')}. JavaScript loads faster (${results.map(({ name, startup: s }) => `${ms(s.js.load)} against ${ms(s.blood.load)} in ${name}`).join(', ')}), but its first step runs before the browser has optimised it.`;
 if (!results.every(({ startup: s }) => s.js.load < s.blood.load && s.js.firstStep > s.blood.firstStep)) throw new Error('Rewrite startupLine: it no longer matches the data');
+const mib = (bytes) => (bytes / 1048576).toFixed(2);
 const memory = (id, count) => results[0].perf.find((p) => p.engine === id && p.count === count).bytes / 1048576;
 const [fewest, most] = [cfg.counts[0], cfg.counts.at(-1)];
 if (memory('js', most) >= memory('blood', most)) throw new Error('Rewrite memoryLine: it no longer matches the data');
@@ -60,15 +63,16 @@ const notes = {
     startupLine, memoryLine,
   ],
   capacity: 'This covers physics only. Drawing and the rest of the page need part of the same 16.67 ms, so a real page fits fewer. Each count was run once, so treat gaps under about 10% as noise.',
-  size: 'Neither engine includes the shared code below. The `.wasm` files are what `blood build` writes, with no `wasm-opt` pass. Blood carries a small allocator and runtime; the JavaScript engine uses the ones in the browser.',
+  size: `Neither engine includes the shared code below. After \`blood build\`, \`scripts/shrink.mjs\` runs Binaryen over each module: it drops exports the page never calls (the allocator and runtime go with them) and the code that records where a check failed. The checks themselves stay. That takes the scalar module from ${num(build.linked['liquid-scalar.wasm'])} to ${num(build.sizes.parts['liquid-scalar.wasm'].raw)} bytes. Much of the rest checks the 11 buffers on entry and every index after that.`,
+  tuning: `Both engines got the same new algorithm: a kernel without square roots or divisions, and pair gradients that are stored and reused instead of worked out twice. So JavaScript gained speed too. Blood SIMD also got a vectorised neighbour search and faster loads. The size gains are Blood’s alone. The cost is memory for the stored gradients: at 8,000 particles JavaScript went from ${mib(before.memory.js)} to ${memory('js', 8000).toFixed(2)} MiB and Blood from ${mib(before.memory.blood)} to ${memory('blood', 8000).toFixed(2)} MiB. The first version is tagged \`v1-baseline\`.`,
   agreement: [
     `JavaScript and scalar Blood are bit-identical. After ${cfg.stepsPerRun} steps, every run at every count in both browsers ended with the same bits. The tests also compare every step at 500, 2,000 and 8,000 particles.`,
     `Blood SIMD adds neighbours in a different order, so it drifts by rounding. After 3 steps the largest position difference is ${gaps['blood-simd'].toExponential(1)} particle spacings (JavaScript without rounding: ${gaps['js-f64'].toExponential(1)}). The motion is chaotic, so single particles then part ways.`,
-    `Averaged over ${num(LONG.steps)} steps at ${num(LONG.count)} particles, against JavaScript: Blood differs by ${pct('blood', 'energy')} in total energy and ${pct('blood', 'density')} in density, Blood SIMD by ${pct('blood-simd', 'energy')} and ${pct('blood-simd', 'density')}, JavaScript without rounding by ${pct('js-f64', 'energy')} and ${pct('js-f64', 'density')}. For scale, changing only the random seed (${spread.seeds} seeds) spreads one engine’s averages over ${(spread.energy * 100).toFixed(1)}% in energy and ${(spread.density * 100).toFixed(2)}% in density.`,
+    `Averaged over ${num(LONG.steps)} steps at ${num(LONG.count)} particles and ${LONG.seeds} random seeds, against scalar Blood: Blood SIMD differs by ${pct('blood-simd', 'energy')} in total energy and ${pct('blood-simd', 'density')} in density, JavaScript without rounding by ${pct('js-f64', 'energy')} and ${pct('js-f64', 'density')}. JavaScript matches scalar Blood exactly. For scale, changing only the seed spreads one engine’s averages over ${(spread.energy * 100).toFixed(1)}% in energy and ${(spread.density * 100).toFixed(2)}% in density.`,
   ],
   caveats: [
     'JavaScript has no f32 arithmetic. Matching f32 means wrapping every operation in `Math.fround`, which few people would do in a real project. The main table keeps it because both engines then do exactly the same work; the "JavaScript, no rounding" rows show the same code without it, computing in f64 and storing f32.',
-    `Blood SIMD gains little over scalar Blood (${results.map((r) => `${r.name}: ${sentence(r, 'blood', 'blood-simd', 'scalar', 'SIMD')}`).join('; ')}). It loads neighbours one at a time because WebAssembly has no gather instruction, and Blood 0.0.21 compiles \`std.simd.f32x4.sqrt\` to four scalar square roots here.`,
+    `Against scalar Blood, SIMD handles four neighbours at once but is nowhere near four times faster (${results.map((r) => `${r.name}: ${sentence(r, 'blood', 'blood-simd', 'scalar', 'SIMD')}`).join('; ')}). WebAssembly has no gather instruction, so neighbours still load one by one.`,
     'Bounds checks are on in both engines. Blood’s integer overflow checks are off in the hot loops (`@overflow(wrap)`) to match JavaScript’s `| 0`.',
     'Results come from one shared virtual machine with 4 virtual cores. Expect different numbers on a laptop or phone, and some noise in p99.',
     'Both browsers ran headless for the benchmark. It draws nothing, so graphics speed is not measured.',
@@ -92,7 +96,7 @@ pnpm install
 pnpm exec playwright install chromium firefox
 pnpm build    # both .wasm files, minified JavaScript, sizes
 pnpm test     # every check, about a minute
-pnpm bench    # Chrome, then Firefox, a few minutes each
+pnpm bench    # Chrome, then Firefox, about five minutes each
 pnpm report   # rewrites README.md and results/summary.json
 pnpm build    # puts the new results on the page
 pnpm serve    # http://127.0.0.1:4173/`;
@@ -104,6 +108,7 @@ const environment = [
   ['Blood', build.blood],
   ['Clang', build.clang],
   ['wasm-ld', build.wasmLd],
+  ['Binaryen', `${build.binaryen}, both modules, \`-O3\` after trimming`],
   ['Scalar build', `\`${build.flags['liquid-scalar.wasm']}\``],
   ['SIMD build', `\`${build.flags['liquid-simd.wasm']}\``],
   ['JavaScript build', `esbuild ${build.esbuild}, \`--minify --format=esm --target=es2022\``],
@@ -114,7 +119,7 @@ const environment = [
 ];
 const strip = (r) => ({ ...r, perf: r.perf.map(({ end, ...p }) => p) });
 writeFileSync(new URL('../results/summary.json', import.meta.url),
-  JSON.stringify({ results: results.map(strip), build, notes, environment, commands }) + '\n');
+  JSON.stringify({ results: results.map(strip), build, before, notes, environment, commands }) + '\n');
 copyFileSync(new URL('../dist/build-info.json', import.meta.url), new URL('../results/build-info.json', import.meta.url));
 
 const bullets = (items) => items.map((t) => `- ${t}`).join('\n');
@@ -146,6 +151,12 @@ ${asMarkdown(sizeTable(build))}
 ${notes.size}
 
 ${asMarkdown(sharedTable(build))}
+
+### Before and after tuning
+
+${asMarkdown(tuningTable(results, build, before))}
+
+${notes.tuning}
 
 ### Startup
 
@@ -197,6 +208,7 @@ browser starts from the same particles.
 | \`engine/core\`, \`engine/scalar\`, \`engine/simd\` | The Blood engine: shared steps, scalar solver, SIMD solver |
 | \`src/engines/blood-engine.js\` | Loader glue for the \`.wasm\` files |
 | \`src/shared\` | Headline, scenario, recorded pointer path, renderer, energy and density |
+| \`scripts/shrink.mjs\` | Trims the \`.wasm\` files after Blood builds them |
 | \`src/bench.js\` | The benchmark behind the button |
 | \`results\` | Raw timings from both browsers, tool versions and the summary the page shows |
 | \`test\` | Agreement, physics and browser tests |

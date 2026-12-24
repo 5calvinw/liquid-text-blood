@@ -75,6 +75,19 @@ export function memoryTable(result) {
     })),
   };
 }
+/** What tuning the solver and the build changed, against the numbers saved from the first version. */
+export function tuningTable(results, { sizes }, before) {
+  const then = (name, id, count) => before.medians[name].find((p) => p.engine === id && p.count === count)?.median;
+  const count = 8000;
+  const cell = (a, b, show) => `${show(a)} → ${show(b)} (${(a / b).toFixed(2)}×)`;
+  return {
+    caption: `First version → now. Speed is the median step at ${num(count)} particles in milliseconds; size is Brotli bytes, loader included.`,
+    head: ['Engine', ...results.map((r) => r.name), 'Size'],
+    rows: IDS.map((id) => ({ aside: !isMain(id), cells: [label(id),
+      ...results.map((r) => cell(then(r.name, id, count), row(r, id, count).median, ms)),
+      cell(before.sizes[id].brotli, sizes.engines[id].brotli, num)] })),
+  };
+}
 const sizeRow = (name, s, extra) => ({ ...extra, cells: [name, num(s.raw), num(s.gzip), num(s.brotli)] });
 export function sizeTable({ sizes }) {
   return {
@@ -120,11 +133,12 @@ ${asHtml(startupTable([{ ...result, name: 'This browser' }]))}${asHtml(memoryTab
 
 const code = (text) => text.replace(/`([^`]+)`/g, '<code>$1</code>');
 /** The published runs, from results/summary.json. */
-export function publishedView({ results, build, notes, environment, commands }) {
+export function publishedView({ results, build, before, notes, environment, commands }) {
   return `${notes.headline.map((t, i) => `<p${i < 3 ? ' class="verdict"' : ''}>${code(t)}</p>`).join('')}
 ${results.map((r) => `<h3>Speed in ${r.name}</h3>${asHtml(mainTable(r))}${bars(r)}${asHtml(extraTable(r))}`).join('')}
 <h3>Particles at 60 FPS</h3>${asHtml(capacityTable(results))}<p>${code(notes.capacity)}</p>
 <h3>Size</h3>${asHtml(sizeTable(build))}<p>${code(notes.size)}</p>${asHtml(sharedTable(build))}
+<h3>Before and after tuning</h3>${asHtml(tuningTable(results, build, before))}<p>${code(notes.tuning)}</p>
 <h3>Startup</h3>${asHtml(startupTable(results))}
 <h3>Memory</h3>${asHtml(memoryTable(results[0]))}
 <h3>Do the engines agree?</h3><ul>${notes.agreement.map((t) => `<li>${code(t)}</li>`).join('')}</ul>
