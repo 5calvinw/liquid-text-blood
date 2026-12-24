@@ -1,0 +1,86 @@
+{
+  "built": "2026-12-24T03:03:13.439Z",
+  "blood": "blood 0.0.21 (#ecd70744, store vintage #84dcf744)",
+  "clang": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+  "wasmLd": "Ubuntu LLD 21.1.8",
+  "esbuild": "0.28.2",
+  "node": "v22.22.1",
+  "flags": {
+    "liquid-scalar.wasm": "BLOOD_CPU=-mno-simd128 blood build liquid.scalar.root --emit cdylib --target wasm32-unknown-unknown --opt 3",
+    "liquid-simd.wasm": "blood build liquid.simd.root --emit cdylib --target wasm32-unknown-unknown --opt 3"
+  },
+  "machine": {
+    "cpu": "AMD EPYC-Milan Processor",
+    "cores": 4,
+    "os": "Ubuntu 26.04.1 LTS",
+    "kernel": "7.0.0-44-generic"
+  },
+  "sizes": {
+    "engines": {
+      "js": {
+        "raw": 3168,
+        "gzip": 1624,
+        "brotli": 1453
+      },
+      "blood": {
+        "raw": 14413,
+        "gzip": 5233,
+        "brotli": 4488
+      },
+      "blood-simd": {
+        "raw": 16342,
+        "gzip": 6023,
+        "brotli": 5156
+      },
+      "js-f64": {
+        "raw": 2718,
+        "gzip": 1485,
+        "brotli": 1339
+      }
+    },
+    "parts": {
+      "liquid-scalar.wasm": {
+        "raw": 13748,
+        "gzip": 4785,
+        "brotli": 4092
+      },
+      "liquid-simd.wasm": {
+        "raw": 15677,
+        "gzip": 5575,
+        "brotli": 4760
+      },
+      "engine-blood.js (loader glue)": {
+        "raw": 665,
+        "gzip": 448,
+        "brotli": 396
+      },
+      "js-engine.js, before minifying": {
+        "raw": 8524,
+        "gzip": 2669,
+        "brotli": 2339
+      }
+    },
+    "shared": {
+      "app.js (renderer, scene, benchmark, page)": {
+        "raw": 26391,
+        "gzip": 11414,
+        "brotli": 10185
+      },
+      "style.css": {
+        "raw": 5454,
+        "gzip": 1952,
+        "brotli": 1676
+      },
+      "index.html": {
+        "raw": 3262,
+        "gzip": 1398,
+        "brotli": 1064
+      },
+      "bricolage-grotesque-latin-wght-normal.woff2 (font)": {
+        "raw": 41248,
+        "gzip": 41281,
+        "brotli": 41252
+      }
+    }
+  }
+}
